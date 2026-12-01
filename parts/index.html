@@ -5118,6 +5118,8 @@ Object.keys(PIN_ACTS).forEach(function(k){var f=A[k];if(f)A[k]=function(v,el,e){
 document.addEventListener('click',function(e){
   var el=e.target.closest('[data-act]');if(!el)return;
   if((el.dataset.act==='close-drawer'||el.dataset.act==='set-close')&&e.target.closest('[data-stop]')&&!e.target.closest('.x'))return;
+  /* a tap inside a dialog (on the PIN box, on text) must not count as a tap on the dark area behind it. On a PC the PIN box gets the cursor by itself, so this fault showed only on a tablet or a phone, where a person must tap the box. */
+  var stop=e.target.closest('[data-stop]');if(stop&&el!==stop&&el.contains(stop))return;
   var fn=A[el.dataset.act]||LAY_ACT[el.dataset.act]||MAP_ACT[el.dataset.act];if(fn)fn(el.dataset.v,el,e);
 });
 document.addEventListener('input',function(e){
