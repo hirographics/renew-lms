@@ -430,6 +430,8 @@ section.card+section.card{margin-top:12px}
 .tq-b{display:block;height:8px;border-radius:4px;background:var(--surface2);border:1px solid var(--line);overflow:hidden;max-width:160px}
 .tq-b i{display:block;height:100%;background:var(--accent)}
 @media (max-width:640px){.scr-r{grid-template-columns:auto minmax(0,1fr)}.scr-t,.scr-d{grid-column:2}}
+/* The green status pill sits at the bottom left. On a wide screen the side bar ends there too, so the side bar keeps that corner free. */
+@media (min-width:901px){html.live .side{padding-bottom:60px}}
 /* Personal PINs and the parts wall device (Dec 1 2026) */
 .pp-dots{display:flex;justify-content:center;gap:14px;margin:16px 0 4px}
 .pp-dots i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);box-sizing:border-box}
@@ -1240,7 +1242,7 @@ function liveBoot(cb){
   }).catch(function(){if(!done){done=true;clearTimeout(t);cb()}})}
 /* ---- the small status pill, bottom left ---- */
 function liveBadge(){if(!LIVE.on)return;var b=document.getElementById('live-badge');
-  if(!b){b=document.createElement('button');b.id='live-badge';b.style.cssText='position:fixed;left:10px;bottom:10px;z-index:800;font:600 13px/1 Barlow,system-ui,sans-serif;padding:8px 12px;border-radius:999px;border:1px solid rgba(0,0,0,.15);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.15)';b.onclick=liveMenu;document.body.appendChild(b)}
+  if(!b){b=document.createElement('button');b.id='live-badge';b.style.cssText='position:fixed;left:10px;bottom:10px;z-index:800;font:600 13px/1 Barlow,system-ui,sans-serif;padding:8px 12px;border-radius:999px;border:1px solid rgba(0,0,0,.15);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.15)';b.onclick=liveMenu;document.body.appendChild(b);document.documentElement.classList.add('live')}
   var n=LIVE.q.length,txt,bg,fg='#fff';
   if(LIVE.down){txt=n?'Not saved yet: '+n+' change'+(n>1?'s':''):'Server not reached';bg='#B3261E'}
   else if(n){txt='Saving '+n+'…';bg='#9A6700'}
