@@ -430,6 +430,29 @@ section.card+section.card{margin-top:12px}
 .tq-b{display:block;height:8px;border-radius:4px;background:var(--surface2);border:1px solid var(--line);overflow:hidden;max-width:160px}
 .tq-b i{display:block;height:100%;background:var(--accent)}
 @media (max-width:640px){.scr-r{grid-template-columns:auto minmax(0,1fr)}.scr-t,.scr-d{grid-column:2}}
+/* Personal PINs and the parts wall device (Dec 1 2026) */
+.pp-dots{display:flex;justify-content:center;gap:14px;margin:16px 0 4px}
+.pp-dots i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);box-sizing:border-box}
+.pp-dots i.on{background:var(--ink)}
+.pp-msg{min-height:2.7em;margin:6px 0 8px;text-align:center;font-size:15px;color:var(--muted)}
+.pp-msg.bad{color:#B3261E;font-weight:600}
+.pp-keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:300px;margin:0 auto}
+.pp-keys button{font:700 26px/1 var(--cond),system-ui,sans-serif;min-height:64px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);color:var(--ink);cursor:pointer;touch-action:manipulation}
+.pp-keys button:active{background:var(--accent-soft)}
+.pp-keys button:disabled{opacity:.4;cursor:default}
+.pp-keys .pp-x{font-family:inherit;font-size:15px;font-weight:600}
+.pp-links{display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:14px;text-align:center}
+.pp-link{background:none;border:0;color:var(--accent);font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;padding:8px;min-height:40px}
+.pp-names{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:12px 0}
+.pp-names button{font:inherit;font-weight:600;min-height:50px;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--ink);cursor:pointer}
+.pa-sec{border-top:1px solid var(--line);padding:14px 0}
+.pa-sec h3{margin:0 0 4px;font-size:16px}
+.pa-sec p{margin:0 0 8px;color:var(--muted);font-size:14px}
+.pa-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0}
+.pa-check{display:flex;align-items:center;gap:10px;padding:6px 0;font-weight:600;cursor:pointer}
+.pa-check input{width:20px;height:20px;flex:none}
+.pin-note{margin:0 0 14px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:15px}
+.pin-note.wall{border-color:var(--accent);background:var(--accent-soft)}
 /* MAP-CSS-BEGIN */
 .ico{flex:none;display:block}
 .nav-l{display:flex;align-items:center;gap:10px;min-width:0}
@@ -1079,7 +1102,7 @@ var LIVE={on:false,ready:false,token:null,name:'',admin:false,sid:'',q:[],base:n
 var LIVE_REF={pulls:['p'],returns:['p'],retired:['p'],changes:['from','to'],requests:['partId'],lines:['partId']};
 var LIVE_COLLS=['pulls','returns','retired','changes','requests','lines','tests','flags'];
 var LIVE_KV=['pairings','suppliers','draftQty','draftRemoved'];
-function byWho(){return LIVE.on&&LIVE.name?LIVE.name:ROLE_NAME[UI.role]}
+function byWho(){return LIVE.on&&LIVE.actor?LIVE.actor.name:(LIVE.on&&LIVE.name?LIVE.name:ROLE_NAME[UI.role])}
 function liveKey(p){return p.oem?p.id:'k:'+[p.maker,p.pn||'',p.sys,p.plat,p.k].join('|')}
 function liveCanon(o){if(o===null||typeof o!=='object')return JSON.stringify(o===undefined?null:o);if(Array.isArray(o))return '['+o.map(liveCanon).join(',')+']';
   return '{'+Object.keys(o).sort().filter(function(k){return o[k]!==undefined}).map(function(k){return JSON.stringify(k)+':'+liveCanon(o[k])}).join(',')+'}'}
@@ -1098,7 +1121,7 @@ function liveSnap(){var s=liveEmptySnap();
   LIVE_COLLS.forEach(function(c){(S[c]||[]).forEach(function(r){var id=liveRecId(c,r);if(id!=null)s.colls[c][id]=liveCanon(liveOut(c,r))})});
   LIVE_KV.forEach(function(c){var m=S[c]||{},k;for(k in m)if(m[k]!==undefined&&m[k]!==null)s.kv[c][c.indexOf('draft')===0?liveKvOut(k):k]=liveCanon(m[k])});
   return s}
-function liveDiff(a,b){var ops=[],k,c;function op(o){o.o=liveNewId('o');ops.push(o)}
+function liveDiff(a,b){var ops=[],k,c;function op(o){o.o=liveNewId('o');if(LIVE.actor)o.a=LIVE.actor.token;ops.push(o)}
   for(k in b.parts){var x=a.parts[k]||livePartBlank(),y=b.parts[k],f={},any=false,fl;
     for(fl in y){if(fl==='onHand')continue;if(x[fl]!==y[fl]){f[fl]=y[fl];any=true}}
     if(any)op({t:'set',c:'parts',id:k,f:f});
@@ -1118,7 +1141,7 @@ function liveSync(){if(!LIVE.ready)return;
   liveBadge()}
 function liveApi(path,body,method){var h={'Content-Type':'application/json'};if(LIVE.token)h.Authorization='Bearer '+LIVE.token;
   return fetch(path,{method:method||(body?'POST':'GET'),headers:h,body:body?JSON.stringify(body):undefined,cache:'no-store'}).then(function(r){
-    return r.json().catch(function(){return {}}).then(function(d){if(r.ok)return d;var e=new Error(d.error||('Server answered '+r.status));e.status=r.status;throw e})})}
+    return r.json().catch(function(){return {}}).then(function(d){if(r.ok)return d;var e=new Error(d.error||('Server answered '+r.status));e.status=r.status;e.body=d;throw e})})}
 function liveFlush(){if(LIVE.busy||!LIVE.q.length||!LIVE.token)return Promise.resolve();
   LIVE.busy=true;var batch=LIVE.q.slice(0,300);
   return liveApi('api/ops',{ops:batch}).then(function(d){var done={};(d.applied||[]).forEach(function(o){done[o]=1});
@@ -1158,7 +1181,7 @@ function liveOverlay(){var st=LIVE.state;liveIndex();
   /* keep server-only part records (a part the catalog no longer lists) in the synced copy, so they are never deleted or re-sent */
   var k;for(k in byK)if(!LIVE.base.parts[k]){var o=livePartBlank(),f2;for(f2 in o)if(byK[k][f2]!==undefined)o[f2]=byK[k][f2];LIVE.base.parts[k]=o}}
 function liveResync(){if(!LIVE.ready)return;if(LIVE.q.length){liveFlush();return}
-  liveApi('api/state').then(function(d){if(LIVE.q.length)return;LIVE.state=d;LIVE.seq=d.seq;LIVE.down=false;liveOverlay();liveRerender()},function(e){if(e.status===401)liveSignedOut();else{LIVE.down=true;liveBadge()}})}
+  liveApi('api/state').then(function(d){if(LIVE.q.length)return;LIVE.state=d;LIVE.seq=d.seq;LIVE.down=false;liveMeta(d);liveOverlay();liveRerender()},function(e){if(e.status===401)liveSignedOut();else{LIVE.down=true;liveBadge()}})}
 function liveEvents(){if(LIVE.es)try{LIVE.es.close()}catch(e){}
   var es=LIVE.es=new EventSource('api/events?token='+encodeURIComponent(LIVE.token));
   es.onmessage=function(e){try{liveApply(JSON.parse(e.data))}catch(x){}};
@@ -1198,7 +1221,7 @@ function liveLoadState(){
   var first=!LIVE.ready;
   (LIVE.q.length?liveApi('api/ops',{ops:LIVE.q}).then(function(d){LIVE.q=[];liveQSave()},function(e){if(e.status===400){try{localStorage.setItem('renew-live-refused',JSON.stringify({at:new Date().toISOString(),why:e.message,ops:LIVE.q}))}catch(x){}LIVE.refused+=LIVE.q.length;LIVE.q=[];liveQSave()}else throw e}):Promise.resolve())
   .then(function(){return liveApi('api/state')}).then(function(d){
-    LIVE.state=d;LIVE.name=d.name;LIVE.admin=!!d.admin;LIVE.sid=d.sid;LIVE.seq=d.seq;LIVE.down=false;
+    LIVE.state=d;LIVE.name=d.name;LIVE.admin=!!d.admin;LIVE.sid=d.sid;LIVE.seq=d.seq;LIVE.down=false;liveMeta(d);
     ADMIN=!!d.admin;lsSet('renew-parts-admin',d.admin?'1':null);lsSet('renew-parts-pin','live');
     if(first){LIVE.cb();LIVE.ready=true;
       if(!d.seeded){liveSync();liveFlush().then(function(){return liveApi('api/seeded',{})}).then(function(){LIVE.state.seeded=true},function(){})}}
@@ -1224,20 +1247,132 @@ function liveBadge(){if(!LIVE.on)return;var b=document.getElementById('live-badg
   else if(LIVE.refused){txt='Live · '+LIVE.name+' · '+LIVE.refused+' refused';bg='#9A6700'}
   else{txt='Live · '+LIVE.name;bg='#1B6E3C'}
   b.textContent=txt;b.style.background=bg;b.style.color=fg;b.setAttribute('aria-label','Lab server status: '+txt)}
-function liveMenu(){var n=LIVE.q.length,h='<h2 style="margin:0 0 6px">Lab server</h2><p style="margin:0 0 14px;color:#56636F">Signed in as <b>'+esc(LIVE.name)+'</b>. '+(LIVE.down?'The server does not answer right now.':'Connected.')+(n?' '+n+' change'+(n>1?'s':'')+' waiting to save.':' All changes are saved.')+(LIVE.refused?' The server refused '+LIVE.refused+' change'+(LIVE.refused>1?'s':'')+'. Tell Richard.':'')+'</p>';
+function liveMenu(){if(LIVE.kind==='wall'){pinWallMenu();return}
+  var n=LIVE.q.length,h='<h2 style="margin:0 0 6px">Lab server</h2><p style="margin:0 0 14px;color:#56636F">Signed in as <b>'+esc(LIVE.name)+'</b>. '+(LIVE.down?'The server does not answer right now.':'Connected.')+(n?' '+n+' change'+(n>1?'s':'')+' waiting to save.':' All changes are saved.')+(LIVE.refused?' The server refused '+LIVE.refused+' change'+(LIVE.refused>1?'s':'')+'. Tell Richard.':'')+'</p>';
   var bs='style="font:inherit;font-weight:600;padding:11px 14px;border:1px solid #9aa6b1;border-radius:9px;background:#fff;color:#16212B;cursor:pointer;width:100%;margin-bottom:8px;text-align:left"';
-  if(ADMIN){h+='<button id="lm-people" '+bs+'>Names on the sign-in list</button><button id="lm-pass" '+bs+'>Change the lab passcode</button><button id="lm-update" '+bs+'>Update the app</button><button id="lm-export" '+bs+'>Download a backup file</button>'}
+  if(ADMIN){h+='<button id="lm-people" '+bs+'>Names on the sign-in list</button><button id="lm-pins" '+bs+'>Parts wall and PINs</button><button id="lm-pass" '+bs+'>Change the lab passcode</button><button id="lm-update" '+bs+'>Update the app</button><button id="lm-export" '+bs+'>Download a backup file</button>'}
   h+='<button id="lm-out" '+bs+'>Sign out on this device</button><p id="live-err" style="color:#56636F;margin:6px 0 10px;min-height:1em"></p><button id="lm-close" '+LIVE_BTN+'>Close</button>';
   liveOv(h);var $=function(i){return document.getElementById(i)};
   $('lm-close').onclick=function(){liveOv(null)};
   $('lm-out').onclick=function(){if(LIVE.q.length){liveErr('Wait until all changes are saved, then sign out.');return}liveApi('api/logout',{}).then(function(){lsSet('renew-live-token',null);location.reload()},function(){lsSet('renew-live-token',null);location.reload()})};
   if(ADMIN){
+    $('lm-pins').onclick=function(){if(!(LIVE.hello&&LIVE.hello.pins)){liveErr('Personal PINs need server program 1.1.0 or newer. This server runs '+((LIVE.hello&&LIVE.hello.server)||'an older version')+'. Ask IT to replace the program file.');return}pinAdmin()};
     $('lm-people').onclick=function(){liveApi('api/hello').then(function(hh){liveOv('<h2 style="margin:0 0 6px">Names</h2><p style="margin:0 0 10px;color:#56636F">One name on each line. Old pulls keep the name they were logged with.</p><textarea id="lp-t" rows="12" '+LIVE_IN+'>'+esc((hh.people||[]).join('\n'))+'</textarea><p id="live-err" style="color:#B3261E;margin:0 0 10px;min-height:1em"></p><button id="lp-go" '+LIVE_BTN+'>Save names</button>');
       document.getElementById('lp-go').onclick=function(){liveApi('api/people',{people:document.getElementById('lp-t').value.split('\n')}).then(function(){liveOv(null);toast('Names saved.')},function(e){liveErr(e.message)})}})};
     $('lm-pass').onclick=function(){liveOv('<h2 style="margin:0 0 6px">Change the lab passcode</h2><p style="margin:0 0 10px;color:#56636F">Devices that are signed in stay signed in. New sign-ins need the new passcode.</p><input id="lc-p" type="text" autocomplete="off" '+LIVE_IN+'><p id="live-err" style="color:#B3261E;margin:0 0 10px;min-height:1em"></p><button id="lc-go" '+LIVE_BTN+'>Save passcode</button>');
       document.getElementById('lc-go').onclick=function(){var v=document.getElementById('lc-p').value.trim();if(v.length<4){liveErr('4 characters or more.');return}liveApi('api/secrets',{passcode:v}).then(function(){liveOv(null);toast('Passcode changed.')},function(e){liveErr(e.message)})}};
     $('lm-update').onclick=function(){if(LIVE.q.length){liveErr('Wait until all changes are saved.');return}liveErr('Downloading the newest version…');liveApi('api/update-app',{}).then(function(){location.reload()},function(e){liveErr(e.message)})};
     $('lm-export').onclick=function(){fetch('api/export',{headers:{Authorization:'Bearer '+LIVE.token}}).then(function(r){return r.blob()}).then(function(bl){var a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download='renew-parts-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click()},function(){liveErr('Could not download.')})}}}
+
+/* ---- Personal PINs and the parts wall device (Dec 1 2026, per Richard).
+   The device next to the parts wall is shared. It is signed in to the lab but to no person.
+   At each pull it asks for a 4-digit PIN. The server finds the person from the PIN and logs the pull under that name.
+   The practice side has one shared PIN, logged as "Practice".
+   People on the any-device list (office choice) type their PIN one time on their own device.
+   Other technicians can look up parts on their own device but cannot pull there.
+   The office turns the PIN rule on. Until then, and on a server older than 1.1.0, the app works as before. ---- */
+var PIN_ACTS={'pull-one':1,'pull-set':1,'stk-pull':1,'rx-pull':1,'chg-go':1,'ret-do':1},PP=null;
+function liveMeta(d){LIVE.kind=d.kind||'person';LIVE.pull=!!d.pull;LIVE.pinmode=!!d.pinmode;LIVE.anywhere=d.anywhere||[];LIVE.hasPin=d.hasPin||{};LIVE.walls=d.walls||0}
+function pinBlocked(){return !!(LIVE.on&&LIVE.pinmode&&LIVE.kind!=='wall'&&!ADMIN&&!LIVE.pull&&(LIVE.anywhere||[]).indexOf(LIVE.name)<0)}
+function pinNoteHTML(){if(!LIVE.on||!LIVE.pinmode||['find','change','patient'].indexOf(UI.view)<0)return '';
+  if(LIVE.kind==='wall')return '<div class="pin-note wall"><b>Parts wall device.</b> Find the part, then type your PIN to pull it.</div>';
+  return pinBlocked()?'<div class="pin-note"><b>You can look up parts on this device.</b> To pull a part, use the device at the parts wall.</div>':''}
+/* true when the action has what it needs, so the PIN is asked for last */
+function pinPre(act){var el,c;
+  if(act==='stk-pull'){el=document.getElementById('stk-pt');return !!(el&&el.value.replace(/\D/g,''))}
+  if(act==='rx-pull')return !!(UI.rx&&(UI.rx.patient||'').replace(/\D/g,''));
+  if(act==='chg-go'){c=UI.chg;return !!(c&&c.reason)}
+  if(act==='ret-do')return !!UI.retAsk;
+  return true}
+function pinGate(act,run){
+  if(!LIVE.on||!LIVE.pinmode)return run();
+  if(LIVE.kind==='wall'){
+    if((act==='pull-one'||act==='pull-set')&&!needPatient())return;
+    if(!pinPre(act))return run(); /* the action shows its own message and stops */
+    pinPad({mode:'who',done:function(a){LIVE.actor=a;try{run()}finally{LIVE.actor=null}}});return}
+  if(ADMIN||LIVE.pull)return run();
+  if((LIVE.anywhere||[]).indexOf(LIVE.name)>=0){
+    if((act==='pull-one'||act==='pull-set')&&!needPatient())return;
+    if(!pinPre(act))return run();
+    pinPad({mode:'own',done:function(){LIVE.pull=true;run()}});return}
+  toast('To pull a part, use the device at the parts wall.')}
+/* ---- the PIN pad ---- */
+function pinPad(o){PP={mode:o.mode,done:o.done,v:'',msg:'',bad:false,step:'enter',name:o.mode==='own'?LIVE.name:null,first:'',wait:0,busy:false,t:null};
+  if(o.mode==='own'&&!LIVE.hasPin[LIVE.name])PP.step='new1';pinDraw()}
+function pinClose(){if(PP&&PP.t)clearInterval(PP.t);PP=null;liveOv(null)}
+function pinSay(m,bad){PP.msg=m||'';PP.bad=!!bad}
+function pinDraw(){if(!PP)return;var P=PP,h='',i,title,sub,off=P.busy||P.wait>0;
+  if(P.step==='names'){var free=((LIVE.state&&LIVE.state.people)||[]).filter(function(n){return !LIVE.hasPin[n]});
+    h='<h2 style="margin:0 0 6px">Who are you?</h2><p style="margin:0 0 6px;color:var(--muted)">'+(free.length?'Tap your name. These names have no PIN yet.':'Each name has a PIN. If you forgot your PIN, ask the office to reset it.')+'</p><div class="pp-names">'+free.map(function(n){return '<button data-ppn="'+esc(n)+'">'+esc(n)+'</button>'}).join('')+'</div><div class="pp-links"><button class="pp-link" data-ppa="back">Back</button><button class="pp-link" data-ppa="cancel">Cancel</button></div>'}
+  else{
+    if(P.step==='enter'){title='Type your PIN';sub=P.mode==='own'?esc(LIVE.name)+', type your PIN one time on this device.':'The pull is logged under your name.'}
+    else if(P.step==='new1'){title='Pick a PIN, '+esc(P.name);sub='4 digits. Pick a PIN that only you know.'}
+    else{title='Type it again';sub='Type the same 4 digits one more time.'}
+    h='<h2 style="margin:0 0 4px;text-align:center">'+title+'</h2><p style="margin:0;text-align:center;color:var(--muted)">'+sub+'</p><div class="pp-dots" role="img" aria-label="'+P.v.length+' of 4 digits typed">';
+    for(i=0;i<4;i++)h+='<i'+(i<P.v.length?' class="on"':'')+'></i>';
+    h+='</div><p class="pp-msg'+(P.bad?' bad':'')+'" role="status">'+esc(P.wait>0?'Too many wrong tries. Wait '+P.wait+' second'+(P.wait>1?'s':'')+'.':P.msg)+'</p><div class="pp-keys">';
+    for(i=1;i<=9;i++)h+='<button data-ppk="'+i+'"'+(off?' disabled':'')+'>'+i+'</button>';
+    h+='<span></span><button data-ppk="0"'+(off?' disabled':'')+'>0</button><button class="pp-x" data-ppa="del" aria-label="Delete the last digit"'+(off?' disabled':'')+'>Delete</button></div><div class="pp-links">';
+    if(P.step==='enter')h+='<button class="pp-link" data-ppa="first">First time? Pick your PIN</button><span style="font-size:13px;color:var(--muted)">Forgot your PIN? Ask the office to reset it.</span>';
+    else h+='<button class="pp-link" data-ppa="back">Back</button>';
+    h+='<button class="pp-link" data-ppa="cancel">Cancel</button></div>'}
+  var o=liveOv(h);o.onclick=function(e){var b=e.target.closest('button');if(!b||!PP)return;
+    if(b.dataset.ppk!=null)pinKey(b.dataset.ppk);else if(b.dataset.ppn!=null){PP.name=b.dataset.ppn;PP.step='new1';PP.v='';pinSay('');pinDraw()}
+    else if(b.dataset.ppa==='del'){PP.v=PP.v.slice(0,-1);pinDraw()}
+    else if(b.dataset.ppa==='cancel')pinClose();
+    else if(b.dataset.ppa==='first'){PP.v='';pinSay('');PP.step=PP.mode==='own'?'new1':'names';pinDraw()}
+    else if(b.dataset.ppa==='back'){PP.v='';PP.first='';pinSay('');PP.step=PP.step==='new2'?'new1':(PP.step==='new1'&&PP.mode==='who'?'names':'enter');if(PP.step==='enter'&&PP.mode==='own'&&!LIVE.hasPin[LIVE.name]){pinClose();return}pinDraw()}}}
+function pinKey(d){if(!PP||PP.busy||PP.wait>0||PP.step==='names'||PP.v.length>=4)return;PP.v+=d;if(PP.v.length<4){pinDraw();return}
+  var P=PP,pin=P.v;
+  if(P.step==='new1'){P.first=pin;P.v='';P.step='new2';pinSay('');pinDraw();return}
+  if(P.step==='new2'){if(pin!==P.first){P.v='';P.first='';P.step='new1';pinSay('The two PINs are not the same. Start again.',true);pinDraw();return}
+    P.busy=true;pinDraw();liveApi('api/pin/set',{name:P.name,pin:pin}).then(function(){if(PP!==P)return;LIVE.hasPin[P.name]=true;pinFinish(P,pin)},function(e){pinFail(P,e,'set')});return}
+  P.busy=true;pinDraw();pinFinish(P,pin)}
+function pinFinish(P,pin){
+  liveApi(P.mode==='own'?'api/pin/unlock':'api/pin/verify',{pin:pin}).then(function(d){if(PP!==P)return;var cb=P.done;pinClose();cb(P.mode==='own'?null:{name:d.name,token:d.actor})},function(e){pinFail(P,e,'check')})}
+function pinFail(P,e,what){if(PP!==P)return;P.busy=false;P.v='';var b=e.body||{};
+  if(e.status===429){P.wait=b.wait||60;pinSay('');if(P.t)clearInterval(P.t);P.t=setInterval(function(){if(PP!==P){clearInterval(P.t);return}P.wait--;if(P.wait<=0){clearInterval(P.t);P.t=null;P.wait=0}pinDraw()},1000)}
+  else if(e.status===409){P.step='enter';pinSay('This name has a PIN already. Ask the office to reset it.',true)}
+  else if(e.status===403&&what==='set'){P.first='';P.step='new1';pinSay('Pick a different PIN.',true)}
+  else if(e.status===403&&b.left){pinSay('That PIN is not right. '+b.left+(b.left>1?' tries':' try')+' left.',true)}
+  else if(e.status===403){pinSay(e.message==='pull parts at the parts wall'?'This name cannot pull from this device now. Ask the office.':'That PIN is not right.',true)}
+  else if(e.status===401){pinClose();liveSignedOut();return}
+  else pinSay('The server does not answer. Try again.',true);
+  pinDraw()}
+document.addEventListener('keydown',function(e){if(!PP)return;if(/^[0-9]$/.test(e.key)){pinKey(e.key);e.preventDefault()}else if(e.key==='Backspace'){PP.v=PP.v.slice(0,-1);pinDraw();e.preventDefault()}else if(e.key==='Escape'){pinClose();e.preventDefault();e.stopPropagation()}},true);
+/* ---- the wall device: its menu, and a clean screen for the next person ---- */
+function pinWallMenu(){var n=LIVE.q.length;
+  liveOv('<h2 style="margin:0 0 6px">Parts wall device</h2><p style="margin:0 0 14px;color:var(--muted)">This device is shared. It is signed in to the lab, but to no person. Each pull asks for a PIN. '+(LIVE.down?'The server does not answer right now.':'Connected.')+(n?' '+n+' change'+(n>1?'s':'')+' waiting to save.':'')+'</p>'
+    +'<label>To stop using this device as the wall device, type the office PIN.<input id="pw-pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" '+LIVE_IN+'></label><p id="live-err" style="color:#B3261E;margin:0 0 10px;min-height:1em"></p>'
+    +'<button id="pw-off" style="font:inherit;font-weight:600;padding:11px 14px;border:1px solid #9aa6b1;border-radius:9px;background:#fff;color:#16212B;cursor:pointer;width:100%;margin-bottom:8px">Stop wall mode and sign out</button><button id="pw-close" '+LIVE_BTN+'>Close</button>');
+  document.getElementById('pw-close').onclick=function(){liveOv(null)};
+  document.getElementById('pw-off').onclick=function(){if(LIVE.q.length){liveErr('Wait until all changes are saved.');return}
+    liveApi('api/wall',{on:false,pin:document.getElementById('pw-pin').value.trim()}).then(function(){lsSet('renew-live-token',null);location.reload()},function(e){liveErr(e.status===403?'That office PIN is not right.':e.message)})}}
+var WALL_ACT=Date.now();
+['pointerdown','keydown','input'].forEach(function(ev){document.addEventListener(ev,function(){WALL_ACT=Date.now()},true)});
+setInterval(function(){if(!LIVE.on||LIVE.kind!=='wall'||!LIVE.ready||PP||document.getElementById('live-ov')||Date.now()-WALL_ACT<90000)return;
+  var dirty=UI.view!=='find'||UI.drawer||(F&&(F.patient||F.step!=='patient'))||(UI.rx&&UI.rx.patient)||(UI.chg&&UI.chg.pt);if(!dirty)return;
+  F=newFinder();UI.drawer=null;if(UI.rx)UI.rx.patient='';if(UI.chg)UI.chg={pt:'',sel:null,q:1,reason:null,newId:null,none:false,search:'',done:null};UI.view='find';WALL_ACT=Date.now();try{render()}catch(e){}window.scrollTo(0,0)},15000);
+/* ---- the office screen ---- */
+function pinAdmin(note){liveApi('api/state').then(function(d){liveMeta(d);LIVE.state.people=d.people;var ppl=d.people||[],any=d.anywhere||[],has=d.hasPin||{},
+  bs='style="font:inherit;font-weight:600;padding:10px 14px;border:1px solid #9aa6b1;border-radius:9px;background:#fff;color:#16212B;cursor:pointer"';
+  var h='<h2 style="margin:0 0 6px">Parts wall and PINs</h2><p style="margin:0 0 4px;color:var(--muted)">With the PIN rule on, technicians pull parts only at the wall device. They type their own PIN at each pull.</p><p id="live-err" style="color:#1B6E3C;margin:0 0 6px;min-height:1em;font-weight:600">'+esc(note||'')+'</p>';
+  h+='<div class="pa-sec"><h3>1. People who can pull from any device</h3><p>They type their PIN one time on their own device. All other people pull at the wall device.</p>'+ppl.map(function(n){return '<label class="pa-check"><input type="checkbox" class="pa-any" value="'+esc(n)+'"'+(any.indexOf(n)>=0?' checked':'')+'>'+esc(n)+'</label>'}).join('')+'<button id="pa-any-go" '+bs+'>Save this list</button></div>';
+  h+='<div class="pa-sec"><h3>2. Practice PIN</h3><p>One PIN for the practice side. Those pulls show the name Practice. '+(has.Practice?'<b>A practice PIN is set.</b> Type a new one to change it.':'<b>No practice PIN is set yet.</b>')+'</p><input id="pa-prac" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4 digits" '+LIVE_IN+'><button id="pa-prac-go" '+bs+'>Save the practice PIN</button></div>';
+  h+='<div class="pa-sec"><h3>3. Wall device</h3><p>'+(d.walls?d.walls+' device'+(d.walls>1?'s are':' is')+' set as the wall device.':'No device is set as the wall device yet.')+' Do this step on the device that stays at the parts wall.</p><button id="pa-wall" '+bs+'>Make this device the wall device</button></div>';
+  h+='<div class="pa-sec"><h3>4. PIN rule</h3><p>The PIN rule is <b>'+(d.pinmode?'ON':'OFF')+'</b>. '+(d.pinmode?'':'While it is off, each signed-in device can pull, as before.')+(!d.pinmode&&!d.walls?' Set a wall device first, or technicians cannot pull.':'')+'</p><button id="pa-mode" '+bs+'>'+(d.pinmode?'Turn the PIN rule off':'Turn the PIN rule on')+'</button></div>';
+  h+='<div class="pa-sec"><h3>Personal PINs</h3><p>Each person picks a PIN the first time they pull. You cannot see a PIN. If a person forgot it, reset it here and the person picks a new one.</p>'+ppl.map(function(n){return '<div class="pa-row"><span><b>'+esc(n)+'</b> <span style="color:var(--muted)">'+(has[n]?'PIN set':'no PIN yet')+'</span></span>'+(has[n]?'<button class="pa-reset" data-n="'+esc(n)+'" '+bs+'>Reset</button>':'')+'</div>'}).join('')+'</div>';
+  h+='<button id="pa-close" '+LIVE_BTN+'>Close</button>';
+  var o=liveOv(h),$=function(i){return document.getElementById(i)},err=function(e){var el=$('live-err');el.style.color='#B3261E';el.textContent=e.message};
+  $('pa-close').onclick=function(){liveOv(null);try{render()}catch(e){}};
+  $('pa-any-go').onclick=function(){var l=[].slice.call(o.querySelectorAll('.pa-any:checked')).map(function(c){return c.value});liveApi('api/pin/config',{anywhere:l}).then(function(){pinAdmin('List saved.')},err)};
+  $('pa-prac-go').onclick=function(){var v=$('pa-prac').value.trim();if(!/^\d{4}$/.test(v)){err({message:'The practice PIN is 4 digits.'});return}liveApi('api/pin/practice',{pin:v}).then(function(){pinAdmin('Practice PIN saved.')},function(e){err(e.status===409?{message:'Pick a different PIN.'}:e)})};
+  $('pa-mode').onclick=function(){liveApi('api/pin/config',{pinmode:!d.pinmode}).then(function(){pinAdmin(d.pinmode?'The PIN rule is off.':'The PIN rule is on.')},err)};
+  $('pa-wall').onclick=function(){var b=$('pa-wall');if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Yes, make this the wall device. It signs out of '+LIVE.name+'.';return}
+    if(LIVE.q.length){err({message:'Wait until all changes are saved.'});return}liveApi('api/wall',{on:true}).then(function(){lsSet('renew-parts-admin',null);location.reload()},err)};
+  [].forEach.call(o.querySelectorAll('.pa-reset'),function(b){b.onclick=function(){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Yes, reset';return}liveApi('api/pin/reset',{name:b.dataset.n}).then(function(){pinAdmin('PIN of '+b.dataset.n+' reset.')},err)}})},
+  function(e){toast(e.message)})}
+
 
 function load(){
   if(LIVE.on){S=buildSeed();liveBlank(S)}
@@ -4242,9 +4377,9 @@ function render(){
   var navl=TECH_NAV.concat(ADMIN?ADMIN_NAV:[]);
   if(ADMIN)h+='<div class="nav-sec">Lab</div>';
   navl.forEach(function(n,ix){if(ADMIN&&ix===TECH_NAV.length)h+='<div class="nav-sec">Admin</div>';var b=n[0]==='stockhub'?(badgeFor('requests')+badgeFor('orders')+badgeFor('receive')):0;h+='<button data-act="nav" data-v="'+n[0]+'"'+(UI.view===n[0]||(n[0]==='patient'&&UI.view==='change')?' aria-current="page"':'')+'><span class="nav-l">'+ico(NAV_ICON[n[0]],18)+'<span>'+n[1]+'</span></span>'+(b?'<span class="badge">'+b+'</span>':'')+'</button>'});
-  h+='</nav><div class="side-foot">'+(ADMIN?'<span class="mode-tag">Admin view</span><button class="link" data-act="admin-off">'+ico(ACT_ICON.back,16)+'Back to tech view</button><button class="link" data-act="pin-change">'+ico(ACT_ICON.key,16)+'Change PIN</button>'+(LIVE.on?'':'<button class="link" data-act="reset">'+ico(ACT_ICON.reset,16)+'Reset sample data</button>'):'<button class="set-btn" data-act="pin-open"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Admin view</span></button>')+'</div></aside>';
+  h+='</nav><div class="side-foot">'+(ADMIN?'<span class="mode-tag">Admin view</span><button class="link" data-act="admin-off">'+ico(ACT_ICON.back,16)+'Back to tech view</button><button class="link" data-act="pin-change">'+ico(ACT_ICON.key,16)+'Change PIN</button>'+(LIVE.on?'':'<button class="link" data-act="reset">'+ico(ACT_ICON.reset,16)+'Reset sample data</button>'):(LIVE.on&&LIVE.kind==='wall'?'<span class="mode-tag">Parts wall device</span>':'<button class="set-btn" data-act="pin-open"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Admin view</span></button>'))+'</div></aside>';
   h+='<div>';
-  h+='<main class="content" id="main">'+(HIST.depth>0?'<button class="back-btn" data-act="hist-back" aria-label="Go back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Back</button>':'')+views[UI.view]()+'</main></div></div>';
+  h+='<main class="content" id="main">'+(HIST.depth>0?'<button class="back-btn" data-act="hist-back" aria-label="Go back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Back</button>':'')+pinNoteHTML()+views[UI.view]()+'</main></div></div>';
   if(UI.drawer)h+=viewDrawer();
   if(UI.pin)h+=pinHTML();
   document.getElementById('app').innerHTML=h;
@@ -4255,7 +4390,7 @@ function render(){
   histSync();
 }
 var tTimer;
-function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tTimer);tTimer=setTimeout(function(){t.classList.remove('on')},3600)}
+function toast(msg){if(LIVE.actor)msg+=' Logged for '+LIVE.actor.name+'.';var t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tTimer);tTimer=setTimeout(function(){t.classList.remove('on')},3600)}
 function go(view){UI.view=normView(view);UI.help=null;save();render();window.scrollTo(0,0)}
 function needPatient(){
   var el=document.getElementById('pt2');
@@ -4802,7 +4937,7 @@ var A={
   'drill-start':function(){var D=UI.drill;D.qs=drillQuestions(D.topics);D.i=0;D.pick=null;D.score=0;render()},
   'drill-pick':function(v){var D=UI.drill;if(D.pick!=null)return;D.pick=v;if(v===D.qs[D.i].a)D.score++;render()},
   'drill-next':function(){var D=UI.drill;D.i++;D.pick=null;render()},
-  'pin-open':function(){UI.pin={mode:lsGet('renew-parts-pin')?'enter':'set'};render()},
+  'pin-open':function(){if(LIVE.on&&LIVE.kind==='wall'){toast('The wall device has no admin view. Use your own device.');return}UI.pin={mode:lsGet('renew-parts-pin')?'enter':'set'};render()},
   'pin-change':function(){UI.pin={mode:'set'};render()},
   'pin-close':function(){UI.pin=null;render()},
   'pin-go':function(){pinSubmit()},
@@ -4979,6 +5114,7 @@ function receive(ids,partialQty){
   });
   save();render();toast(notes.join(' '));
 }
+Object.keys(PIN_ACTS).forEach(function(k){var f=A[k];if(f)A[k]=function(v,el,e){return pinGate(k,function(){return f(v,el,e)})}});
 document.addEventListener('click',function(e){
   var el=e.target.closest('[data-act]');if(!el)return;
   if((el.dataset.act==='close-drawer'||el.dataset.act==='set-close')&&e.target.closest('[data-stop]')&&!e.target.closest('.x'))return;
