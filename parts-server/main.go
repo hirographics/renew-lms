@@ -29,7 +29,7 @@ import (
 //go:embed app.html
 var embeddedApp []byte
 
-const serverVersion = "1.0.1"
+const serverVersion = "1.1.0"
 const appSource = "https://hirographics.github.io/renew-lms/parts/"
 
 var (
@@ -70,6 +70,7 @@ type Op struct {
 	ID string                 `json:"id"`          // record id
 	D  json.RawMessage        `json:"d,omitempty"` // put: whole record
 	F  map[string]interface{} `json:"f,omitempty"` // set: fields to merge
+	A  string                 `json:"a,omitempty"` // actor token: the person who typed a PIN for this change
 	K  string                 `json:"k,omitempty"` // inc: field
 	N  float64                `json:"n,omitempty"` // inc: amount
 }
@@ -79,7 +80,15 @@ type Session struct {
 	Name  string
 	Admin bool
 	Sid   string
+	Kind  string // "person" or "wall" (the shared device at the parts wall)
+	Pull  bool   // a person on the any-device list who typed their PIN on this device
 }
+
+const wallName = "Parts wall"
+const practiceName = "Practice"
+
+// collections that record a part leaving or coming back; with PINs on, only some sessions may write them
+var restricted = map[string]bool{"pulls": true, "returns": true, "changes": true, "retired": true}
 
 func must(err error) {
 	if err != nil {
@@ -97,10 +106,15 @@ func openDB() {
 		`CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, name TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0, sid TEXT NOT NULL, created TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS docs(coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, ord INTEGER NOT NULL, PRIMARY KEY(coll,id))`,
 		`CREATE TABLE IF NOT EXISTS ops(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, who TEXT NOT NULL, sid TEXT NOT NULL, opid TEXT NOT NULL UNIQUE, op TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS actors(token TEXT PRIMARY KEY, name TEXT NOT NULL, sid TEXT NOT NULL, created TEXT NOT NULL)`,
 	} {
 		_, err = db.Exec(q)
 		must(err)
 	}
+	// version 1.1.0 adds two columns. On a database that has them, these fail and that is fine.
+	db.Exec(`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'person'`)
+	db.Exec(`ALTER TABLE sessions ADD COLUMN pull INTEGER NOT NULL DEFAULT 0`)
+	db.Exec(`DELETE FROM actors WHERE created < ?`, time.Now().UTC().Add(-48*time.Hour).Format(time.RFC3339))
 }
 
 func metaGet(k string) string {
@@ -138,6 +152,98 @@ func setSecret(kind, secret string) {
 	metaSet(kind+"_hash", hashSecret(secret, salt))
 }
 
+// ---- personal PINs (version 1.1.0) ----
+// A PIN is 4 digits and tells the server who a person is. No two people have the same PIN.
+// The strength of a 4-digit PIN is the lockout after wrong tries, not the hash.
+func pinMode() bool { return metaGet("pinmode") == "1" }
+func pinHash(pin string) string {
+	salt := metaGet("ppin_salt")
+	if salt == "" {
+		salt = randHex(12)
+		metaSet("ppin_salt", salt)
+	}
+	return hashSecret(pin, salt)
+}
+func pinMap() map[string]string {
+	m := map[string]string{}
+	json.Unmarshal([]byte(metaGet("ppins")), &m)
+	return m
+}
+func pinSave(m map[string]string) { b, _ := json.Marshal(m); metaSet("ppins", string(b)) }
+func pinOwner(pin string) string {
+	h := pinHash(pin)
+	for n, v := range pinMap() {
+		if subtle.ConstantTimeCompare([]byte(h), []byte(v)) == 1 {
+			return n
+		}
+	}
+	return ""
+}
+func isPin(p string) bool {
+	if len(p) != 4 {
+		return false
+	}
+	for _, c := range p {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+func anywhere() []string {
+	var p []string
+	json.Unmarshal([]byte(metaGet("anywhere")), &p)
+	if p == nil {
+		p = []string{}
+	}
+	return p
+}
+func inList(l []string, n string) bool {
+	for _, x := range l {
+		if x == n {
+			return true
+		}
+	}
+	return false
+}
+
+// wrong PIN tries, counted for each device. 5 wrong tries: wait 60 seconds.
+var (
+	lockMu sync.Mutex
+	locks  = map[string]*lockState{}
+)
+
+type lockState struct {
+	fails int
+	until time.Time
+}
+
+func lockWait(sid string) int {
+	lockMu.Lock()
+	defer lockMu.Unlock()
+	if l := locks[sid]; l != nil && time.Now().Before(l.until) {
+		return int(time.Until(l.until).Seconds()) + 1
+	}
+	return 0
+}
+func lockFail(sid string) int { // returns the tries left
+	lockMu.Lock()
+	defer lockMu.Unlock()
+	l := locks[sid]
+	if l == nil {
+		l = &lockState{}
+		locks[sid] = l
+	}
+	l.fails++
+	if l.fails >= 5 {
+		l.fails = 0
+		l.until = time.Now().Add(60 * time.Second)
+		return 0
+	}
+	return 5 - l.fails
+}
+func lockClear(sid string) { lockMu.Lock(); delete(locks, sid); lockMu.Unlock() }
+
 func people() []string {
 	var p []string
 	json.Unmarshal([]byte(metaGet("people")), &p)
@@ -166,11 +272,12 @@ func auth(r *http.Request) *Session {
 		return nil
 	}
 	s := &Session{Token: t}
-	var adm int
-	if db.QueryRow(`SELECT name,admin,sid FROM sessions WHERE token=?`, t).Scan(&s.Name, &adm, &s.Sid) != nil {
+	var adm, pull int
+	if db.QueryRow(`SELECT name,admin,sid,kind,pull FROM sessions WHERE token=?`, t).Scan(&s.Name, &adm, &s.Sid, &s.Kind, &pull) != nil {
 		return nil
 	}
 	s.Admin = adm == 1
+	s.Pull = pull == 1
 	return s
 }
 
@@ -239,6 +346,7 @@ func handleOps(w http.ResponseWriter, r *http.Request) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	pins := pinMode() // read before the transaction: the database has one connection
 	tx, err := db.Begin()
 	if err != nil {
 		fail(w, 500, "database busy")
@@ -253,6 +361,19 @@ func handleOps(w http.ResponseWriter, r *http.Request) {
 	var sent []out
 	applied := []string{}
 	now := time.Now().UTC().Format(time.RFC3339)
+	actors := map[string]string{} // actor token -> name, looked up once for each batch
+	actorOf := func(tok string) string {
+		if tok == "" {
+			return ""
+		}
+		if n, ok := actors[tok]; ok {
+			return n
+		}
+		var n string
+		tx.QueryRow(`SELECT name FROM actors WHERE token=? AND sid=?`, tok, s.Sid).Scan(&n)
+		actors[tok] = n
+		return n
+	}
 	for i := range body.Ops {
 		op := &body.Ops[i]
 		if op.O == "" {
@@ -260,6 +381,36 @@ func handleOps(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "op without id")
 			return
 		}
+		who := s.Name
+		actor := actorOf(op.A)
+		if actor != "" {
+			who = actor
+		}
+		if pins && actor == "" && !s.Admin && !(s.Kind == "person" && s.Pull) {
+			if restricted[op.C] || (op.C == "parts" && op.T == "inc") {
+				var n int
+				tx.QueryRow(`SELECT COUNT(*) FROM ops WHERE opid=?`, op.O).Scan(&n)
+				if n == 0 {
+					tx.Rollback()
+					fail(w, 400, "this device cannot pull parts without a PIN")
+					return
+				}
+			}
+		}
+		if actor != "" && op.T == "put" && restricted[op.C] { // a new record names the person the PIN belongs to
+			var exists int
+			tx.QueryRow(`SELECT COUNT(*) FROM docs WHERE coll=? AND id=?`, op.C, op.ID).Scan(&exists)
+			m := map[string]interface{}{}
+			if exists == 0 && json.Unmarshal(op.D, &m) == nil {
+				if _, has := m["by"]; has {
+					m["by"] = actor
+					if b, err := json.Marshal(m); err == nil {
+						op.D = b
+					}
+				}
+			}
+		}
+		op.A = ""
 		var n int
 		tx.QueryRow(`SELECT COUNT(*) FROM ops WHERE opid=?`, op.O).Scan(&n)
 		if n > 0 { // already saved by an earlier try
@@ -267,7 +418,7 @@ func handleOps(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		raw, _ := json.Marshal(op)
-		res, err := tx.Exec(`INSERT INTO ops(ts,who,sid,opid,op) VALUES(?,?,?,?,?)`, now, s.Name, s.Sid, op.O, string(raw))
+		res, err := tx.Exec(`INSERT INTO ops(ts,who,sid,opid,op) VALUES(?,?,?,?,?)`, now, who, s.Sid, op.O, string(raw))
 		if err != nil {
 			tx.Rollback()
 			fail(w, 500, "could not save")
@@ -280,7 +431,7 @@ func handleOps(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		applied = append(applied, op.O)
-		sent = append(sent, out{seq, s.Name, s.Sid, op})
+		sent = append(sent, out{seq, who, s.Sid, op})
 	}
 	if err := tx.Commit(); err != nil {
 		fail(w, 500, "could not save")
@@ -314,7 +465,15 @@ func handleState(w http.ResponseWriter, r *http.Request) {
 		idj, _ := json.Marshal(id)
 		docs[c] = append(docs[c], map[string]json.RawMessage{"id": idj, "d": json.RawMessage(d)})
 	}
-	writeJSON(w, 200, map[string]interface{}{"ok": true, "seq": lastSeq(), "docs": docs, "name": s.Name, "admin": s.Admin, "sid": s.Sid, "people": people(), "seeded": metaGet("seeded") == "1"})
+	rows.Close() // the database has one connection: close this before the next read
+	has := map[string]bool{}
+	for n := range pinMap() {
+		has[n] = true
+	}
+	var walls int
+	db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE kind='wall'`).Scan(&walls)
+	writeJSON(w, 200, map[string]interface{}{"ok": true, "seq": lastSeq(), "docs": docs, "name": s.Name, "admin": s.Admin, "sid": s.Sid, "people": people(), "seeded": metaGet("seeded") == "1",
+		"kind": s.Kind, "pull": s.Pull, "pinmode": pinMode(), "anywhere": anywhere(), "hasPin": has, "walls": walls})
 }
 
 func handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -360,6 +519,9 @@ func cleanPeople(in []string) []string {
 	out := []string{}
 	for _, p := range in {
 		p = strings.TrimSpace(p)
+		if strings.EqualFold(p, practiceName) || strings.EqualFold(p, wallName) { // names the server uses itself
+			continue
+		}
 		if p != "" && len(p) <= 40 && !seen[strings.ToLower(p)] {
 			seen[strings.ToLower(p)] = true
 			out = append(out, p)
@@ -464,7 +626,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/hello", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]interface{}{"ok": true, "renewParts": true, "server": serverVersion, "setup": metaGet("passcode_hash") != "", "people": people()})
+		writeJSON(w, 200, map[string]interface{}{"ok": true, "renewParts": true, "server": serverVersion, "setup": metaGet("passcode_hash") != "", "people": people(), "pins": true})
 	})
 	mux.HandleFunc("/api/setup", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
@@ -517,7 +679,7 @@ func main() {
 			return
 		}
 		tok := randHex(24)
-		_, err := db.Exec(`INSERT INTO sessions(token,name,admin,sid,created) VALUES(?,?,0,?,?)`, tok, b.Name, randHex(6), time.Now().UTC().Format(time.RFC3339))
+		_, err := db.Exec(`INSERT INTO sessions(token,name,admin,sid,created,kind,pull) VALUES(?,?,0,?,?,'person',0)`, tok, b.Name, randHex(6), time.Now().UTC().Format(time.RFC3339))
 		if err != nil {
 			fail(w, 500, "could not sign in")
 			return
@@ -543,6 +705,10 @@ func main() {
 		if b.Off {
 			db.Exec(`UPDATE sessions SET admin=0 WHERE token=?`, s.Token)
 			writeJSON(w, 200, map[string]interface{}{"ok": true})
+			return
+		}
+		if s.Kind == "wall" {
+			fail(w, 403, "the wall device has no admin view")
 			return
 		}
 		if !checkSecret("pin", b.Pin) {
@@ -573,10 +739,245 @@ func main() {
 			fail(w, 400, "need at least one name")
 			return
 		}
-		pj, _ := json.Marshal(cleanPeople(b.People))
+		list := cleanPeople(b.People)
+		pj, _ := json.Marshal(list)
+		mu.Lock()
 		metaSet("people", string(pj))
-		writeJSON(w, 200, map[string]interface{}{"ok": true, "people": cleanPeople(b.People)})
+		// a name that left the list loses its PIN and its place on the any-device list
+		pm := pinMap()
+		for n := range pm {
+			if n != practiceName && !inList(list, n) {
+				delete(pm, n)
+			}
+		}
+		pinSave(pm)
+		keep := []string{}
+		for _, n := range anywhere() {
+			if inList(list, n) {
+				keep = append(keep, n)
+			}
+		}
+		aj, _ := json.Marshal(keep)
+		metaSet("anywhere", string(aj))
+		mu.Unlock()
+		writeJSON(w, 200, map[string]interface{}{"ok": true, "people": list})
 	}))
+	// ---- personal PINs ----
+	pinTry := func(w http.ResponseWriter, s *Session) bool { // false: the device must wait
+		if n := lockWait(s.Sid); n > 0 {
+			writeJSON(w, 429, map[string]interface{}{"ok": false, "error": "too many wrong tries", "wait": n})
+			return false
+		}
+		return true
+	}
+	pinWrong := func(w http.ResponseWriter, s *Session, msg string) {
+		left := lockFail(s.Sid)
+		time.Sleep(400 * time.Millisecond)
+		if left == 0 {
+			writeJSON(w, 429, map[string]interface{}{"ok": false, "error": "too many wrong tries", "wait": 60})
+			return
+		}
+		writeJSON(w, 403, map[string]interface{}{"ok": false, "error": msg, "left": left})
+	}
+	// a person types a PIN at the parts wall: the answer is who they are, and a token for the change they are about to make
+	mux.HandleFunc("/api/pin/verify", func(w http.ResponseWriter, r *http.Request) {
+		s := auth(r)
+		var b struct{ Pin string }
+		if s == nil || r.Method != "POST" || readBody(r, &b) != nil {
+			fail(w, 401, "sign in first")
+			return
+		}
+		if s.Kind != "wall" {
+			fail(w, 403, "only the wall device asks for a PIN at each pull")
+			return
+		}
+		if !pinTry(w, s) {
+			return
+		}
+		name := ""
+		if isPin(b.Pin) {
+			name = pinOwner(b.Pin)
+		}
+		if name == "" {
+			pinWrong(w, s, "wrong PIN")
+			return
+		}
+		lockClear(s.Sid)
+		tok := randHex(16)
+		db.Exec(`INSERT INTO actors(token,name,sid,created) VALUES(?,?,?,?)`, tok, name, s.Sid, time.Now().UTC().Format(time.RFC3339))
+		writeJSON(w, 200, map[string]interface{}{"ok": true, "name": name, "actor": tok})
+	})
+	// first use: a person with no PIN picks one
+	mux.HandleFunc("/api/pin/set", func(w http.ResponseWriter, r *http.Request) {
+		s := auth(r)
+		var b struct{ Name, Pin string }
+		if s == nil || r.Method != "POST" || readBody(r, &b) != nil {
+			fail(w, 401, "sign in first")
+			return
+		}
+		if !pinTry(w, s) {
+			return
+		}
+		if !inList(people(), b.Name) {
+			fail(w, 400, "pick your name")
+			return
+		}
+		if !isPin(b.Pin) {
+			fail(w, 400, "a PIN is 4 digits")
+			return
+		}
+		mu.Lock()
+		pm := pinMap()
+		taken, used := pm[b.Name] != "", false
+		if !taken {
+			used = pinOwner(b.Pin) != ""
+			if !used {
+				pm[b.Name] = pinHash(b.Pin)
+				pinSave(pm)
+			}
+		}
+		mu.Unlock()
+		if taken {
+			fail(w, 409, "this name has a PIN already. The office can reset it.")
+			return
+		}
+		if used {
+			pinWrong(w, s, "pick a different PIN")
+			return
+		}
+		writeJSON(w, 200, map[string]interface{}{"ok": true})
+	})
+	// a person on the any-device list types their PIN one time on their own device
+	mux.HandleFunc("/api/pin/unlock", func(w http.ResponseWriter, r *http.Request) {
+		s := auth(r)
+		var b struct{ Pin string }
+		if s == nil || r.Method != "POST" || readBody(r, &b) != nil {
+			fail(w, 401, "sign in first")
+			return
+		}
+		if s.Kind != "person" || !inList(anywhere(), s.Name) {
+			fail(w, 403, "pull parts at the parts wall")
+			return
+		}
+		if !pinTry(w, s) {
+			return
+		}
+		if !isPin(b.Pin) || pinOwner(b.Pin) != s.Name {
+			pinWrong(w, s, "wrong PIN")
+			return
+		}
+		lockClear(s.Sid)
+		db.Exec(`UPDATE sessions SET pull=1 WHERE token=?`, s.Token)
+		writeJSON(w, 200, map[string]interface{}{"ok": true})
+	})
+	mux.HandleFunc("/api/pin/reset", adminOnly(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var b struct{ Name string }
+		if r.Method != "POST" || readBody(r, &b) != nil || b.Name == "" {
+			fail(w, 400, "bad request")
+			return
+		}
+		mu.Lock()
+		pm := pinMap()
+		delete(pm, b.Name)
+		pinSave(pm)
+		mu.Unlock()
+		db.Exec(`UPDATE sessions SET pull=0 WHERE name=?`, b.Name)
+		writeJSON(w, 200, map[string]interface{}{"ok": true})
+	}))
+	mux.HandleFunc("/api/pin/practice", adminOnly(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var b struct{ Pin string }
+		if r.Method != "POST" || readBody(r, &b) != nil || !isPin(b.Pin) {
+			fail(w, 400, "a PIN is 4 digits")
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if o := pinOwner(b.Pin); o != "" && o != practiceName {
+			fail(w, 409, "pick a different PIN")
+			return
+		}
+		pm := pinMap()
+		pm[practiceName] = pinHash(b.Pin)
+		pinSave(pm)
+		writeJSON(w, 200, map[string]interface{}{"ok": true})
+	}))
+	// the office chooses who can pull from any device, and turns the PIN rule on or off
+	mux.HandleFunc("/api/pin/config", adminOnly(func(w http.ResponseWriter, r *http.Request, s *Session) {
+		var b struct {
+			Anywhere []string
+			Pinmode  *bool
+		}
+		if r.Method != "POST" || readBody(r, &b) != nil {
+			fail(w, 400, "bad request")
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if b.Anywhere != nil {
+			ppl, keep := people(), []string{}
+			for _, n := range b.Anywhere {
+				if inList(ppl, n) && !inList(keep, n) {
+					keep = append(keep, n)
+				}
+			}
+			sort.Strings(keep)
+			aj, _ := json.Marshal(keep)
+			metaSet("anywhere", string(aj))
+			rows, _ := db.Query(`SELECT DISTINCT name FROM sessions WHERE pull=1`)
+			var off []string
+			for rows.Next() {
+				var n string
+				rows.Scan(&n)
+				if !inList(keep, n) {
+					off = append(off, n)
+				}
+			}
+			rows.Close()
+			for _, n := range off {
+				db.Exec(`UPDATE sessions SET pull=0 WHERE name=?`, n)
+			}
+		}
+		if b.Pinmode != nil {
+			if *b.Pinmode {
+				metaSet("pinmode", "1")
+			} else {
+				metaSet("pinmode", "0")
+			}
+		}
+		writeJSON(w, 200, map[string]interface{}{"ok": true, "anywhere": anywhere(), "pinmode": pinMode()})
+	}))
+	// the office makes this device the shared device at the parts wall. It is then signed in to no person.
+	mux.HandleFunc("/api/wall", func(w http.ResponseWriter, r *http.Request) {
+		s := auth(r)
+		var b struct {
+			On  bool
+			Pin string
+		}
+		if s == nil || r.Method != "POST" || readBody(r, &b) != nil {
+			fail(w, 401, "sign in first")
+			return
+		}
+		if b.On {
+			if !s.Admin {
+				fail(w, 403, "office PIN needed")
+				return
+			}
+			db.Exec(`UPDATE sessions SET kind='wall', name=?, admin=0, pull=0 WHERE token=?`, wallName, s.Token)
+			writeJSON(w, 200, map[string]interface{}{"ok": true})
+			return
+		}
+		if s.Kind != "wall" {
+			fail(w, 400, "this is not the wall device")
+			return
+		}
+		if !checkSecret("pin", b.Pin) {
+			time.Sleep(700 * time.Millisecond)
+			fail(w, 403, "wrong PIN")
+			return
+		}
+		db.Exec(`DELETE FROM sessions WHERE token=?`, s.Token)
+		writeJSON(w, 200, map[string]interface{}{"ok": true})
+	})
 	mux.HandleFunc("/api/secrets", adminOnly(func(w http.ResponseWriter, r *http.Request, s *Session) {
 		var b struct{ Passcode, Pin string }
 		if r.Method != "POST" || readBody(r, &b) != nil {

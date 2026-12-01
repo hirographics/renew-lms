@@ -1,5 +1,5 @@
 RENEW PARTS: LAB SERVER
-Version 1.0.1
+Version 1.1.0
 
 WHAT THIS IS
 One program that runs on the lab server computer.
@@ -47,10 +47,36 @@ It keeps the last 60 days.
 For real protection, include the "data" folder in the lab's normal server backup.
 If the server disk dies and there is no outside backup, the parts history is lost.
 
+PERSONAL PINS AND THE PARTS WALL DEVICE (new in 1.1.0)
+This part is optional. Until you turn it on, each signed-in device can pull parts, as in version 1.0.
+What it does:
+- One shared device stays at the parts wall. It is signed in to the lab, but to no person.
+- At each pull, the person types a 4-digit PIN. The pull is logged under the name of that person.
+- The practice side has one shared PIN. Those pulls show the name Practice.
+- People you choose can pull from their own device. They type their PIN one time on that device.
+- All other people can look up parts on their own device, but they pull at the wall device.
+Set it up in this order. Tap the status pill, type the office PIN in Admin view, then choose "Parts wall and PINs".
+1. Tick the people who can pull from any device. Save the list.
+2. Type a practice PIN. Save it.
+3. On the device that stays at the parts wall: sign in with any name, open "Parts wall and PINs",
+   and choose "Make this device the wall device".
+4. Turn the PIN rule on.
+Each person picks a PIN the first time they pull. No two people can have the same PIN.
+After 5 wrong PINs, the device waits 1 minute.
+If a person forgot the PIN: open "Parts wall and PINs" and reset it. The person then picks a new one.
+The office cannot see a PIN. The server keeps only a scrambled form of each PIN.
+To stop using a device as the wall device: tap the status pill on that device and type the office PIN.
+
 UPDATE THE APP
 When Claude ships a new version of the app:
 tap the status pill, then "Update the app". The server needs internet for this step only.
 The previous version is kept in data/app as index.previous.html.
+
+UPDATE THE SERVER PROGRAM
+Some changes need a new program file, not only a new app page. Claude tells you when.
+1. Close the server window (or stop the service).
+2. Copy the new program file over the old one in this folder. Do not touch the "data" folder.
+3. Start the server again. Devices stay signed in. Lab data is kept.
 
 MOVE TO A NEW COMPUTER
 Stop the program. Copy this whole folder, including "data", to the new computer. Start it there.

@@ -1,2 +1,3 @@
 parts-server/tests/srvtest/
 parts-server/tests/rps
+parts-server/tests/*.png
