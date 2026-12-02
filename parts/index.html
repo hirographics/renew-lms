@@ -1092,7 +1092,17 @@ function migSra(o){if(Array.isArray(o)){if(o.length===2&&o[0]==='str-sra'&&o[1]=
   Object.keys(o).forEach(function(k){var v=o[k],nk=k.indexOf('str-sra|Standard')>=0?k.replace(/str-sra\|Standard/g,'str-sra|4.6'):k;
     if(typeof v==='string'&&v.indexOf('str-sra|Standard')>=0)v=v.replace(/str-sra\|Standard/g,'str-sra|4.6');else if(v&&typeof v==='object')migSra(v);
     if(nk!==k){delete o[k];o[nk]=v}else o[k]=v})}
-function dataFix(st){if(!st||!st.parts)return;migSra(st);
+/* Part numbers found after the first drawer list (Dec 2 2026). The drawer's stand-in part becomes the real catalog part.
+   "lk" keeps the name the lab server already knows this drawer's part by, so counts and history stay with it. */
+var PN_FOUND=[{sys:'nobel-bm',plat:'RP',old:'Not in DESS sheet',pn:'DESS 14.002',lk:'k:nobel|Not in DESS sheet|nobel-bm|RP|an'}];
+function pnFound(st){PN_FOUND.forEach(function(m){var o=null,n=null;
+  st.parts.forEach(function(p){if(p.sys===m.sys&&p.plat===m.plat&&p.pn===m.old&&!p.real)o=p;else if(p.pn===m.pn&&p.real)n=p});
+  if(!n)return;n.lk=m.lk;if(!o)return;
+  ['stocked','loc','bin','onHand','min'].forEach(function(f){n[f]=o[f]});
+  st.parts.splice(st.parts.indexOf(o),1);
+  ['pulls','returns','retired','changes','requests','lines'].forEach(function(c){(st[c]||[]).forEach(function(r){['p','from','to','partId'].forEach(function(f){if(r[f]===o.id)r[f]=n.id})})});
+  ['draftQty','draftRemoved'].forEach(function(c){var mp=st[c]||{},k='low-'+o.id;if(mp[k]!==undefined){mp['low-'+n.id]=mp[k];delete mp[k]}})})}
+function dataFix(st){if(!st||!st.parts)return;migSra(st);pnFound(st);
   st.parts.forEach(function(p){
     if(/^Thinner AngleBase/.test(p.storeTitle||'')&&(p.withScrew==='DESS 19.444'||p.scrUnk)&&!(p.fits||[[p.sys,p.plat]]).some(function(f){return THIN_OK[f[0]]})){var as=(DESS_ANG_SCREW[p.sys]||{})[p.plat];p.withScrew=null;p.scrUnk=true;p.note=THIN_NOTE+(as?' Likely spare: DESS '+as+', the DESS angled-channel screw for this implant.':' DESS lists no angled-channel screw for this implant.')}
     if(PN_NOTE[p.pn])p.note=PN_NOTE[p.pn];
@@ -1110,7 +1120,7 @@ var LIVE_REF={pulls:['p'],returns:['p'],retired:['p'],changes:['from','to'],requ
 var LIVE_COLLS=['pulls','returns','retired','changes','requests','lines','tests','flags'];
 var LIVE_KV=['pairings','suppliers','draftQty','draftRemoved'];
 function byWho(){return LIVE.on&&LIVE.actor?LIVE.actor.name:(LIVE.on&&LIVE.name?LIVE.name:ROLE_NAME[UI.role])}
-function liveKey(p){return p.oem?p.id:'k:'+[p.maker,p.pn||'',p.sys,p.plat,p.k].join('|')}
+function liveKey(p){return p.lk||(p.oem?p.id:'k:'+[p.maker,p.pn||'',p.sys,p.plat,p.k].join('|'))}
 function liveCanon(o){if(o===null||typeof o!=='object')return JSON.stringify(o===undefined?null:o);if(Array.isArray(o))return '['+o.map(liveCanon).join(',')+']';
   return '{'+Object.keys(o).sort().filter(function(k){return o[k]!==undefined}).map(function(k){return JSON.stringify(k)+':'+liveCanon(o[k])}).join(',')+'}'}
 function liveNewId(prefix){return prefix+LIVE.dev+'-'+Date.now().toString(36)+'-'+(LIVE.n++)}
