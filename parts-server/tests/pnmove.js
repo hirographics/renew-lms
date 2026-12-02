@@ -9,6 +9,29 @@ function start(){const p=spawn(__dirname+'/rps',['-port',''+PORT,'-data',DATA],{
 const mark='\nwindow.renewRole=function(v)';
 function hook(f){return fs.readFileSync(f,'utf8').replace(mark,'\nwindow.__t={S:function(){return S},save:save,LIVE:LIVE,byWho:byWho};'+mark)}
 const a4=pg=>pg.evaluate(()=>{const S=window.__t.S();const p=S.parts.filter(p=>p.bin==='A4');return {n:p.length,pn:p[0]&&p[0].pn,real:!!(p[0]&&p[0].real),oh:p[0]&&p[0].onHand,min:p[0]&&p[0].min,stocked:S.parts.filter(p=>p.stocked).length,standin:S.parts.filter(p=>p.pn==='Not in DESS sheet'&&p.sys==='nobel-bm').length,dup:S.parts.filter(p=>p.pn==='DESS 14.002').length,pullOk:S.pulls.filter(x=>p[0]&&x.p===p[0].id).length,pulls:S.pulls.length,q:window.__t.LIVE.q.length}});
+
+// all six drawers that got a number on Dec 2 2026
+const SIX={A4:['DESS 14.002','k:nobel|Not in DESS sheet|nobel-bm|RP|an'],A12:['DESS 14.039','k:dess|DESS, number not in sheet|xive|3.8|an'],B16:['KDI','k:biotech|Not in DESS sheet|biotech-x|Unknown|an'],C13:['SCNMU','k:mist|MIST|nobel-mua|Regular|sc-mist'],C21:['PRH 30','k:sin|SIN PRH 30|sin-mua|Standard|sc-sinprh'],C24:['PRH 20','k:sin|SIN MU Angled|sin-mua|Standard|sc-sinang']};
+const six=pg=>pg.evaluate(bins=>{const S=window.__t.S(),o={};bins.forEach(b=>{const p=S.parts.filter(p=>p.bin===b);o[b]={n:p.length,pn:p[0]&&p[0].pn,real:!!(p[0]&&p[0].real),oh:p[0]&&p[0].onHand,min:p[0]&&p[0].min,pulls:S.pulls.filter(x=>p[0]&&x.p===p[0].id).length,url:!!(p[0]&&p[0].url)}});o.stocked=S.parts.filter(p=>p.stocked).length;o.noPn=S.parts.filter(p=>p.stocked&&!(p.real&&p.pn)).map(p=>p.bin).sort().join(',');o.q=window.__t.LIVE.q.length;o.allPulls=S.pulls.length;return o},Object.keys(SIX));
+async function sixTest(br,errs){fs.rmSync(DATA,{recursive:true,force:true});fs.mkdirSync(DATA+'/app',{recursive:true});fs.writeFileSync(DATA+'/app/index.html',hook(OLD));const srv=await start();
+  const ctx=await br.newContext({viewport:{width:1100,height:800}});const A=await ctx.newPage();A.on('pageerror',e=>errs.push(e.message));
+  await A.goto(B+'/');await A.waitForSelector('#ls-go');await A.fill('#ls-pass','lab1234');await A.fill('#ls-pin','4821');await A.fill('#ls-people','Richard');await A.click('#ls-go');
+  await A.waitForSelector('#ll-go');await A.selectOption('#ll-name','Richard');await A.fill('#ll-pass','lab1234');await A.click('#ll-go');await A.waitForSelector('#live-badge',{timeout:20000});await sleep(2500);
+  await A.evaluate(bins=>{const S=window.__t.S();bins.forEach((b,i)=>{const p=S.parts.filter(p=>p.bin===b)[0];p.onHand=10+i;p.min=2+i});window.__t.save()},Object.keys(SIX));await sleep(900);
+  await A.evaluate(bins=>{const S=window.__t.S();bins.forEach((b,i)=>{const p=S.parts.filter(p=>p.bin===b)[0];p.onHand-=1;S.pulls.push({d:'2026-12-02',p:p.id,q:1,pt:'2000'+i,by:window.__t.byWho()})});window.__t.save()},Object.keys(SIX));await sleep(1500);
+  const before=await six(A);const tok=await A.evaluate(()=>localStorage.getItem('renew-live-token'));const api=async p=>(await fetch(B+p,{headers:{Authorization:'Bearer '+tok}})).json();
+  let sv=await api('/api/state');const seq0=sv.seq,n0=sv.docs.parts.length;
+  fs.writeFileSync(DATA+'/app/index.html',hook(NEW));await A.goto(B+'/');await A.waitForSelector('#live-badge',{timeout:20000});await sleep(2500);
+  const after=await six(A);
+  Object.keys(SIX).forEach((b,i)=>{const x=after[b];ok(x.n===1&&x.pn===SIX[b][0]&&x.real&&x.url,b+' shows '+SIX[b][0]+' with a source: '+JSON.stringify(x));ok(x.oh===9+i&&x.min===2+i&&x.pulls===1,b+' keeps count, low mark and pull: '+JSON.stringify(x))});
+  ok(after.stocked===before.stocked&&after.allPulls===6,'stocked count the same ('+after.stocked+'), 6 pulls');ok(after.noPn==='A13,A16,C18,C23,C27','drawers still with no number: '+after.noPn);ok(after.q===0,'nothing waits to send');
+  sv=await api('/api/state');ok(sv.seq===seq0&&sv.docs.parts.length===n0,'the update sent nothing to the server');
+  await A.evaluate(bins=>{const S=window.__t.S();bins.forEach((b,i)=>{const p=S.parts.filter(p=>p.bin===b)[0];p.onHand-=2;S.pulls.push({d:'2026-12-02',p:p.id,q:2,pt:'3000'+i,by:window.__t.byWho()})});window.__t.save()},Object.keys(SIX));await sleep(1500);
+  sv=await api('/api/state');Object.keys(SIX).forEach((b,i)=>{const r=sv.docs.parts.filter(r=>r.id===SIX[b][1])[0];ok(r&&r.d.onHand===7+i&&r.d.bin===b,b+' server record keeps its name and counts down: '+JSON.stringify(r&&r.d))});
+  ok(sv.docs.parts.length===n0&&sv.docs.pulls.length===12,'no new part records, 12 pulls');
+  // a page reload gives the same picture
+  await A.goto(B+'/');await A.waitForSelector('#live-badge',{timeout:20000});await sleep(2000);const again=await six(A);ok(Object.keys(SIX).every((b,i)=>again[b].pn===SIX[b][0]&&again[b].oh===7+i&&again[b].pulls===2),'after a reload all six are right');
+  await ctx.close();srv.kill();await sleep(400)}
 (async()=>{fs.rmSync(DATA,{recursive:true,force:true});fs.mkdirSync(DATA+'/app',{recursive:true});
 fs.writeFileSync(DATA+'/app/index.html',hook(OLD));
 let srv=await start();const br=await chromium.launch();const errs=[];
@@ -51,5 +74,5 @@ const d1=await D.evaluate(()=>{const S=window.__t.S();const p=S.parts.filter(p=>
 ok(d1.n===1&&d1.pn==='DESS 14.002'&&d1.oh===11&&d1.standin===0&&d1.st===d0.st&&d1.pull===1,'demo, saved data moves to DESS 14.002: '+JSON.stringify(d1));
 await D.goto('http://127.0.0.1:18088/');await D.waitForFunction(()=>window.renewCatalog&&window.__t&&window.__t.S(),null,{timeout:20000});
 const d2=await D.evaluate(()=>{const S=window.__t.S();const p=S.parts.filter(p=>p.bin==='A4');return p.length+':'+p[0].pn+':'+p[0].onHand+':'+S.parts.filter(p=>p.pn==='DESS 14.002').length});ok(d2==='1:DESS 14.002:11:1','demo, second load is stable: '+d2);
-web.close();ok(errs.length===0,'no page errors: '+errs.slice(0,3).join(' | '));
+web.close();await sixTest(br,errs);ok(errs.length===0,'no page errors: '+errs.slice(0,3).join(' | '));
 await br.close();console.log(pass+' passed, '+failN+' failed');process.exit(failN?1:0)})();
