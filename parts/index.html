@@ -1093,16 +1093,27 @@ function migSra(o){if(Array.isArray(o)){if(o.length===2&&o[0]==='str-sra'&&o[1]=
     if(typeof v==='string'&&v.indexOf('str-sra|Standard')>=0)v=v.replace(/str-sra\|Standard/g,'str-sra|4.6');else if(v&&typeof v==='object')migSra(v);
     if(nk!==k){delete o[k];o[nk]=v}else o[k]=v})}
 /* Part numbers found after the first drawer list (Dec 2 2026). The drawer's stand-in part becomes the real catalog part.
-   "lk" keeps the name the lab server already knows this drawer's part by, so counts and history stay with it. */
-var PN_FOUND=[{sys:'nobel-bm',plat:'RP',old:'Not in DESS sheet',pn:'DESS 14.002',lk:'k:nobel|Not in DESS sheet|nobel-bm|RP|an'}];
-function pnFound(st){PN_FOUND.forEach(function(m){var o=null,n=null;
-  st.parts.forEach(function(p){if(p.sys===m.sys&&p.plat===m.plat&&p.pn===m.old&&!p.real)o=p;else if(p.pn===m.pn&&p.real)n=p});
-  if(!n)return;n.lk=m.lk;if(!o)return;
+   "lk" keeps the name the lab server already knows this drawer's part by, so counts and history stay with it.
+   An entry with "set" has no catalog part yet: the stand-in itself gets the number, the source link and a note. */
+var PN_FOUND=[
+  {sys:'nobel-bm',plat:'RP',old:'Not in DESS sheet',pn:'DESS 14.002',lk:'k:nobel|Not in DESS sheet|nobel-bm|RP|an'},
+  {sys:'xive',plat:'3.8',old:'DESS, number not in sheet',pn:'DESS 14.039',lk:'k:dess|DESS, number not in sheet|xive|3.8|an'},
+  {sys:'sin-mua',plat:'Standard',old:'SIN PRH 30',pn:'PRH 30',lk:'k:sin|SIN PRH 30|sin-mua|Standard|sc-sinprh',set:{v:'Retaining screw for the straight multi-unit'}},
+  {sys:'sin-mua',plat:'Standard',old:'SIN MU Angled',pn:'PRH 20',lk:'k:sin|SIN MU Angled|sin-mua|Standard|sc-sinang',set:{v:'Retaining screw for the angled multi-unit'}},
+  {sys:'nobel-mua',plat:'Regular',old:'MIST',pn:'SCNMU',lk:'k:mist|MIST|nobel-mua|Regular|sc-mist',set:{url:'https://assets.website-files.com/5ac7e00b2c10d11fde430c03/5d02267a602f3c5c73c6b807_Imagine%20ECAT%20Catalog%202019.pdf',urlNote:'Claude found this link. Check it once.',
+    note:'The MIST catalog names this part \u201cScrew NMU\u201d. The number is from the 2019 MIST catalog. Check it against the bag.'}},
+  {sys:'biotech-x',plat:'Unknown',old:'Not in DESS sheet',pn:'KDI',lk:'k:biotech|Not in DESS sheet|biotech-x|Unknown|an',set:{url:'https://biotechdentalusa.com/kontact-implant-lab-analog-kdi',urlNote:'Claude found this link. Check it once.',
+    note:'Biotech Dental USA lists one lab analog: KDI, for the Kontact implant. Check it against the bag. The implant system is not confirmed.'}}];
+function pnFound(st){if(!st||!st.parts)return;PN_FOUND.forEach(function(m){var o=null,n=null,x;
+  st.parts.forEach(function(p){if(p.sys!==m.sys||p.plat!==m.plat)return;if(p.pn===m.old&&!p.real)o=p;else if(p.pn===m.pn&&p.real)n=p});
+  if(!n){if(!o||!m.set)return;o.pn=m.pn;o.real=true;o.lk=m.lk;for(x in m.set)o[x]=m.set[x];return}
+  n.lk=m.lk;if(m.set)for(x in m.set)n[x]=m.set[x];if(!o)return;
   ['stocked','loc','bin','onHand','min'].forEach(function(f){n[f]=o[f]});
+  ['photo','photoNote','photoOk'].forEach(function(f){if(o[f]!==undefined&&n[f]===undefined)n[f]=o[f]});
   st.parts.splice(st.parts.indexOf(o),1);
   ['pulls','returns','retired','changes','requests','lines'].forEach(function(c){(st[c]||[]).forEach(function(r){['p','from','to','partId'].forEach(function(f){if(r[f]===o.id)r[f]=n.id})})});
   ['draftQty','draftRemoved'].forEach(function(c){var mp=st[c]||{},k='low-'+o.id;if(mp[k]!==undefined){mp['low-'+n.id]=mp[k];delete mp[k]}})})}
-function dataFix(st){if(!st||!st.parts)return;migSra(st);pnFound(st);
+function dataFix(st){if(!st||!st.parts)return;migSra(st);
   st.parts.forEach(function(p){
     if(/^Thinner AngleBase/.test(p.storeTitle||'')&&(p.withScrew==='DESS 19.444'||p.scrUnk)&&!(p.fits||[[p.sys,p.plat]]).some(function(f){return THIN_OK[f[0]]})){var as=(DESS_ANG_SCREW[p.sys]||{})[p.plat];p.withScrew=null;p.scrUnk=true;p.note=THIN_NOTE+(as?' Likely spare: DESS '+as+', the DESS angled-channel screw for this implant.':' DESS lists no angled-channel screw for this implant.')}
     if(PN_NOTE[p.pn])p.note=PN_NOTE[p.pn];
@@ -1395,7 +1406,7 @@ function load(){
   if(LIVE.on){S=buildSeed();liveBlank(S)}
   else{try{var raw=localStorage.getItem(STORE);if(raw){var o=JSON.parse(raw);if(o&&o.v===1&&o.parts){S=o}}}catch(e){}}
   if(!S)S=buildSeed();
-  dataFix(S);applyOem();applyUses();
+  dataFix(S);applyOem();pnFound(S);applyUses();
   if(LIVE.on)liveOverlay();
   S.returns=S.returns||[];S.retired=S.retired||[];S.changes=S.changes||[];S.tests=S.tests||[];S.flags=S.flags||[];
   UI={chg:{pt:'',sel:null,q:1,reason:null,newId:null,none:false,search:'',done:null},retAsk:null,rx:{kind:'arch',final:'none',text:'',arch:{},step:'none',patient:'',doctor:'',ov:{},read:false,ex:null},view:'find',role:'tech',stockQ:'',stockBrand:'all',stockStatus:'stocked',rqTab:'pull',repRange:'12m',repBrand:'all',repPart:'all',drawer:null,help:null};
@@ -4968,7 +4979,7 @@ var A={
   'set-open':function(){UI.settings=true;render()},
   'pt-more':function(v){F=newFinder(v);F.step='level';UI.chg.sel=null;go('find')},
   'set-close':function(){UI.settings=false;render()},
-  reset:function(){if(LIVE.on){toast('Reset is off here. The lab data is on the server.');return}if(confirm('Reset all sample data? Your demo changes will be lost.')){S=buildSeed();dataFix(S);applyOem();applyUses();F=newFinder();save();render();toast('Sample data reset.')}},
+  reset:function(){if(LIVE.on){toast('Reset is off here. The lab data is on the server.');return}if(confirm('Reset all sample data? Your demo changes will be lost.')){S=buildSeed();dataFix(S);applyOem();pnFound(S);applyUses();F=newFinder();save();render();toast('Sample data reset.')}},
   'pt-next':function(){var el=document.getElementById('pt');F.patient=(el?el.value:'').replace(/\D/g,'');if(!F.patient){toast('Enter a patient number, or pick "Just looking up a part."');return}F.step='level';render()},
   'pt-skip':function(){F.patient='';F.step='level';render()},
   same:function(v){var p=partById(v);F.level=p.level;F.brand=p.brand;F.sys=p.sys;F.plat=p.plat;F.step='type';render()},
