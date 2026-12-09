@@ -397,6 +397,21 @@ section.card+section.card{margin-top:12px}
 .lay-c.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .lay-panel{position:sticky;top:16px;display:flex;flex-direction:column;gap:10px}
 .lay-panel h4{margin:8px 0 0;font-size:14px}
+.lay-c{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.lay-c:not(.empty){cursor:grab}
+.lay-c.drag-src{opacity:.3}
+.lay-c.drop,.lay-c.mv-to:hover{border-color:var(--accent);border-style:solid;background:var(--accent-soft);box-shadow:0 0 0 3px var(--accent-soft)}
+.lay-c.mv-src{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.lay-c.mv-to{cursor:pointer;border-style:dashed}
+.lay-ghost{position:fixed;left:0;top:0;z-index:80;pointer-events:none;margin:0;border-color:var(--accent);background:var(--surface);box-shadow:0 12px 30px rgba(0,0,0,.3);opacity:.96;will-change:transform}
+html.lay-dragging,html.lay-dragging *{cursor:grabbing!important}
+html.lay-dragging{-webkit-user-select:none;user-select:none}
+.lay-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.lay-bar .lay-last{flex:1 1 180px;min-width:0}
+.lay-bar-r{display:flex;flex-wrap:wrap;gap:8px}
+.lay-bar .btn[disabled]{opacity:.45;cursor:default}
+.lay-mv,.lay-rp{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:0 0 14px}
+.lay-mv{position:sticky;top:8px;z-index:6;box-shadow:0 4px 14px rgba(0,0,0,.12)}
 .lbl-prev{flex:none}
 .stepper.sm button{width:30px;height:30px;font-size:16px}.stepper.sm output{min-width:30px;font-size:15px}
 #print-area{display:none}
@@ -1129,7 +1144,7 @@ function saveable(){var o={};for(var k in S)o[k]=S[k];o.parts=S.parts.filter(fun
 var LIVE={on:false,ready:false,token:null,name:'',admin:false,sid:'',q:[],base:null,seq:0,busy:false,down:false,dev:null,n:0,pending:false,refused:0,k2p:{},id2k:{},seedPhoto:{}};
 var LIVE_REF={pulls:['p'],returns:['p'],retired:['p'],changes:['from','to'],requests:['partId'],lines:['partId']};
 var LIVE_COLLS=['pulls','returns','retired','changes','requests','lines','tests','flags'];
-var LIVE_KV=['pairings','suppliers','draftQty','draftRemoved'];
+var LIVE_KV=['pairings','suppliers','draftQty','draftRemoved','cabs'];
 function byWho(){return LIVE.on&&LIVE.actor?LIVE.actor.name:(LIVE.on&&LIVE.name?LIVE.name:ROLE_NAME[UI.role])}
 function liveKey(p){return p.lk||(p.oem?p.id:'k:'+[p.maker,p.pn||'',p.sys,p.plat,p.k].join('|'))}
 function liveCanon(o){if(o===null||typeof o!=='object')return JSON.stringify(o===undefined?null:o);if(Array.isArray(o))return '['+o.map(liveCanon).join(',')+']';
@@ -1147,7 +1162,10 @@ function liveEmptySnap(){var s={parts:{},colls:{},kv:{}};LIVE_COLLS.forEach(func
 function liveSnap(){var s=liveEmptySnap();
   S.parts.forEach(function(p){var k=LIVE.id2k[p.id];if(k)s.parts[k]=livePartSnap(p,k)});
   LIVE_COLLS.forEach(function(c){(S[c]||[]).forEach(function(r){var id=liveRecId(c,r);if(id!=null)s.colls[c][id]=liveCanon(liveOut(c,r))})});
-  LIVE_KV.forEach(function(c){var m=S[c]||{},k;for(k in m)if(m[k]!==undefined&&m[k]!==null)s.kv[c][c.indexOf('draft')===0?liveKvOut(k):k]=liveCanon(m[k])});
+  LIVE_KV.forEach(function(c){var m=S[c]||{},k;
+    /* cabinets: a device that still shows the starting cabinets sends nothing until the server has a cabinet list or a person changes one */
+    if(c==='cabs'&&!LIVE.cabsSrv){if(!S.cabs||layCabsStr(S.cabs)===layCabsStr(CABS))return;LIVE.cabsSrv=true}
+    for(k in m)if(m[k]!==undefined&&m[k]!==null)s.kv[c][c.indexOf('draft')===0?liveKvOut(k):k]=liveCanon(m[k])});
   return s}
 function liveDiff(a,b){var ops=[],k,c;function op(o){o.o=liveNewId('o');if(LIVE.actor)o.a=LIVE.actor.token;ops.push(o)}
   for(k in b.parts){var x=a.parts[k]||livePartBlank(),y=b.parts[k],f={},any=false,fl;
@@ -1191,10 +1209,11 @@ function liveApply(ev){if(!ev||!ev.op)return;if(ev.seq)LIVE.seq=Math.max(LIVE.se
     if(op.t==='put'){var rec=liveIn(c,op.d);if(c==='pulls')rec.i=op.id;if(ix>=0)arr[ix]=rec;else arr.push(rec);B.colls[c][op.id]=liveCanon(liveOut(c,rec))}
     else if(op.t==='del'){if(ix>=0)arr.splice(ix,1);delete B.colls[c][op.id]}}
   else if(LIVE_KV.indexOf(c)>=0){var m=S[c]||(S[c]={}),lk=c.indexOf('draft')===0?liveKvIn(op.id):op.id;
+    if(c==='cabs')LIVE.cabsSrv=true;
     if(op.t==='put'){m[lk]=op.d.v;B.kv[c][op.id]=liveCanon(op.d.v)}else if(op.t==='del'){delete m[lk];delete B.kv[c][op.id]}}
   liveRerender()}
 function liveTyping(){var a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&!a.closest('#live-ov'))}
-function liveRerender(){if(liveTyping()){LIVE.pending=true;return}LIVE.pending=false;try{render()}catch(e){}liveBadge()}
+function liveRerender(){if(liveTyping()||(typeof LD!=='undefined'&&LD)){LIVE.pending=true;return}LIVE.pending=false;try{render()}catch(e){}liveBadge()}
 document.addEventListener('focusout',function(){if(LIVE.pending)setTimeout(function(){if(LIVE.pending&&!liveTyping())liveRerender()},80)});
 /* put the server's records into S. Runs inside load() once the catalog is built, and again on every resync */
 function liveBlank(st){st.flags=[];st.pulls=[];st.returns=[];st.retired=[];st.changes=[];st.requests=[];st.lines=[];st.tests=[];st.draftQty={};st.draftRemoved={};st.parts.forEach(function(p){p.onHand=0})}
@@ -1205,6 +1224,7 @@ function liveOverlay(){var st=LIVE.state;liveIndex();
   S.parts.forEach(function(p){var k=LIVE.id2k[p.id],d=byK[k]||{},b=livePartBlank(),f;for(f in b)liveSetPart(p,k,f,d[f]!==undefined?d[f]:b[f])});
   LIVE_COLLS.forEach(function(c){S[c]=(docs[c]||[]).map(function(r){var rec=liveIn(c,r.d);if(c==='pulls')rec.i=r.id;return rec})});
   LIVE_KV.forEach(function(c){var m={};(docs[c]||[]).forEach(function(r){m[c.indexOf('draft')===0?liveKvIn(r.id):r.id]=r.d.v});S[c]=m});
+  LIVE.cabsSrv=!!(docs.cabs||[]).length;if(!LIVE.cabsSrv)delete S.cabs; /* no cabinet list on the server yet: show the starting cabinets */
   LIVE.base=liveSnap();
   /* keep server-only part records (a part the catalog no longer lists) in the synced copy, so they are never deleted or re-sent */
   var k;for(k in byK)if(!LIVE.base.parts[k]){var o=livePartBlank(),f2;for(f2 in o)if(byK[k][f2]!==undefined)o[f2]=byK[k][f2];LIVE.base.parts[k]=o}}
@@ -4024,12 +4044,12 @@ function printLabels(bins){
   toast((bins.length===1?'Printing the label for '+bins[0]+'.':'Printing '+bins.length+' labels.')+' Print at 100% scale. If no print window opens, use the lab site. The Claude preview cannot print.');
 }
 function viewLayout(){
-  var C=cabs(),L=UI.lay||{},h='<header class="vh"><h1>Drawer layout</h1><p class="lede">The cabinets as they stand in the lab. Each box shows the same words as the printed label: the part, what it fits, and the part number. Tap a drawer to see what is in it, move a part into it, or print its label.</p></header>';
-  h+='<div class="row" style="margin-bottom:14px;gap:8px"><button class="btn" data-act="lay-print-all">Print all labels</button><button class="btn ghost" data-act="lay-add-cab">Add a cabinet</button><span class="small muted">Each label prints at 50 x 17.5 mm, the size of the label spot on the drawer. They print 3 across on letter paper. Print at 100% scale.</span></div>';
+  var C=cabs(),L=UI.lay||{},h='<header class="vh"><h1>Drawer layout</h1><p class="lede">The cabinets as they stand in the lab. Each box shows the same words as the printed label. To move a drawer, hold it and drag it to its new spot. Tap a drawer to see what is in it or to print its label.</p></header>';
+  h+=layBarHTML();
   h+='<div class="lay-wrap"><div class="lay-cabs">';
   Object.keys(C).sort().forEach(function(k){
     var c=C[k],n=c.cols*c.rows,cells='';
-    for(var i=1;i<=n;i++){var id=k+i,I=binInfo(id),sel=L.bin===id;cells+='<button class="lay-c'+(I?'':' empty')+(sel?' on':'')+'" data-act="lay-pick" data-v="'+id+'" aria-pressed="'+sel+'"><b>'+id+(I&&I.n>1?' <i>'+I.n+' parts</i>':'')+'</b>'+(I?'<span class="lc-n">'+esc(I.name)+'</span><span class="lc-f">'+esc(I.fits)+'</span>'+'<span class="lc-p'+(I.pns?'':' none')+'">'+esc(I.pns||'No part number on file')+'</span>':'<span>Empty</span>')+'</button>'}
+    for(var i=1;i<=n;i++){var id=k+i,I=binInfo(id),sel=L.bin===id;cells+='<button class="lay-c'+(I?'':' empty')+(sel?' on':'')+(LAYU.mv===id?' mv-src':'')+(LAYU.mv&&LAYU.mv!==id?' mv-to':'')+'" data-act="lay-pick" data-v="'+id+'" aria-pressed="'+sel+'"><b>'+id+(I&&I.n>1?' <i>'+I.n+' parts</i>':'')+'</b>'+(I?'<span class="lc-n">'+esc(I.name)+'</span><span class="lc-f">'+esc(I.fits)+'</span>'+'<span class="lc-p'+(I.pns?'':' none')+'">'+esc(I.pns||'No part number on file')+'</span>':'<span>Empty</span>')+'</button>'}
     var orphan=usedBins(k).filter(function(x){return x>n});
     h+='<section class="card lay-cab"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">'+(UI.layRename===k?'<span class="row" style="gap:6px;align-items:center"><b>'+esc(k)+'</b><input id="lay-name" type="text" value="'+esc(c.name)+'" aria-label="Cabinet name" style="width:220px"><button class="btn sm" data-act="lay-rename-save" data-v="'+k+'">Save</button><button class="btn sm ghost" data-act="lay-rename-cancel">Cancel</button></span>':'<h3 style="margin:0">'+esc(k)+' · '+esc(c.name)+'</h3>')+'<span class="row" style="gap:6px"><button class="btn sm ghost" data-act="lay-rename" data-v="'+k+'">Rename</button><button class="btn sm ghost" data-act="lay-print-cab" data-v="'+k+'">Print '+esc(k)+' labels</button></span></div>';
     h+='<div class="row small" style="gap:14px;margin-bottom:8px;align-items:center"><span>Columns <span class="stepper sm"><button data-act="lay-size" data-v="'+k+'|cols|-1" aria-label="Fewer columns">−</button><output>'+c.cols+'</output><button data-act="lay-size" data-v="'+k+'|cols|1" aria-label="More columns">+</button></span></span><span>Rows <span class="stepper sm"><button data-act="lay-size" data-v="'+k+'|rows|-1" aria-label="Fewer rows">−</button><output>'+c.rows+'</output><button data-act="lay-size" data-v="'+k+'|rows|1" aria-label="More rows">+</button></span></span><span class="muted">'+n+' drawers, numbered left to right, top to bottom</span>'+(usedBins(k).length?'':' <button class="link" data-act="lay-del-cab" data-v="'+k+'">Remove cabinet</button>')+'</div>';
@@ -4040,7 +4060,7 @@ function viewLayout(){
   if(L.bin){
     var ps=binParts(L.bin);
     h+='<aside class="card lay-panel"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Drawer '+esc(L.bin)+'</h3><button class="btn sm ghost" data-act="lay-close">Close</button></div>';
-    h+='<div class="lbl-prevwrap">'+labelHTML(L.bin)+'</div><button class="btn sm" data-act="lay-print-one" data-v="'+L.bin+'">Print this label</button>';
+    h+='<div class="lbl-prevwrap">'+labelHTML(L.bin)+'</div><div class="row" style="gap:8px"><button class="btn sm" data-act="lay-print-one" data-v="'+L.bin+'">Print this label</button>'+(ps.length?'<button class="btn sm ghost" data-act="lay-mv" data-v="'+L.bin+'">Move this drawer</button>':'')+'</div>';
     h+='<h4>In this drawer</h4>'+(ps.length?'<div class="list">'+ps.map(function(p){var I=partInfo(p);return '<div class="li"><span>'+icI(p)+'</span><div><div class="nm">'+esc(I.name)+'</div><div class="sb"><b>'+esc(I.pn||p.pn||'')+'</b></div><div class="sb">'+esc(ctx(p))+'</div></div><div class="rt"><button class="btn sm ghost" data-act="lay-out" data-v="'+p.id+'">Take out</button></div></div>'}).join('')+'</div>':'<p class="small muted">Empty.</p>');
     h+='<h4>Put a part in this drawer</h4><input id="lay-q" type="search" autocomplete="off" placeholder="Part number or name" value="'+esc(L.q||'')+'" aria-label="Find a part to put in this drawer"><div id="lay-res">'+layResHTML()+'</div>';
     h+='</aside>';
@@ -4053,23 +4073,117 @@ function layResHTML(){
   if(!hits.length)return '<p class="small muted">No part matches.</p>';
   return '<div class="list">'+hits.map(function(p){var I=partInfo(p);return '<div class="li"><span>'+icI(p)+'</span><div><div class="nm">'+esc(I.name)+'</div><div class="sb"><b>'+esc(I.pn||p.pn||'')+'</b> · '+esc(I.fits)+'</div><div class="sb">'+esc(p.bin?'Now in drawer '+p.bin:locText(p))+'</div></div><div class="rt"><button class="btn sm" data-act="lay-put" data-v="'+p.id+'">Put here</button></div></div>'}).join('')+'</div>';
 }
+/* ---- Drawer layout: drag a drawer, undo, grow columns with parts in place (Dec 9 2026) ----
+   Every layout change goes through layDo(). It records what changed, so Undo and Redo can step through it,
+   and it notes which drawer labels no longer match what is printed. Counts and pull history are never touched. */
+var LAYU={u:[],r:[],base:null,mv:null,eat:0};
+function layGet(p){return [p.bin||null,p.loc||null,!!p.stocked,p.min||0]}
+function laySame(a,b){return a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2]&&a[3]===b[3]}
+function layCabStr(c){return c?[c.name,c.cols,c.rows].join('|'):''}
+function layCabsStr(C){return Object.keys(C||{}).sort().map(function(k){return k+':'+layCabStr(C[k])}).join(';')}
+function layBinSort(a,b){var x=/^([A-Z])(\d+)$/.exec(a),y=/^([A-Z])(\d+)$/.exec(b);if(!x||!y)return a<b?-1:a>b?1:0;return x[1]===y[1]?(+x[2])-(+y[2]):(x[1]<y[1]?-1:1)}
+function layWords(bin){var I=binInfo(bin);return I?[I.name,I.fits,I.pns].join('\n'):''}
+function layBase(){if(!LAYU.base){LAYU.base={};try{var r=localStorage.getItem('renew-lay-reprint');if(r)LAYU.base=JSON.parse(r)||{}}catch(e){}}return LAYU.base}
+function layBaseSave(){try{localStorage.setItem('renew-lay-reprint',JSON.stringify(LAYU.base||{}))}catch(e){}}
+/* the drawers whose label words changed since the labels were last printed on this device */
+function layReprint(){var B=layBase();return Object.keys(B).filter(function(b){var w=layWords(b);return w&&w!==B[b]}).sort(layBinSort)}
+function layDo(label,fn){
+  var a={},ca={},C=cabs(),k,w0={};S.parts.forEach(function(p){a[p.id]=layGet(p);if(p.bin&&w0[p.bin]===undefined)w0[p.bin]=layWords(p.bin)});
+  for(k in C)ca[k]=JSON.parse(JSON.stringify(C[k]));
+  if(fn()===false)return false;
+  var ch=[],cc=[],B=layBase();C=cabs();
+  S.parts.forEach(function(p){var b=layGet(p),x=a[p.id];if(!x||laySame(x,b))return;ch.push({id:p.id,a:x,b:b});
+    [x[0],b[0]].forEach(function(bin){if(bin&&B[bin]===undefined)B[bin]=w0[bin]||''})});
+  Object.keys(ca).concat(Object.keys(C)).forEach(function(k2,i,all){if(all.indexOf(k2)!==i)return;if(layCabStr(ca[k2])!==layCabStr(C[k2]))cc.push({k:k2,a:ca[k2]||null,b:C[k2]?JSON.parse(JSON.stringify(C[k2])):null})});
+  if(!ch.length&&!cc.length)return false;
+  LAYU.u.push({label:label,ch:ch,cc:cc});if(LAYU.u.length>60)LAYU.u.shift();LAYU.r=[];layBaseSave();save();return true}
+function layUndo(redo){var st=(redo?LAYU.r:LAYU.u).pop();if(!st){toast(redo?'Nothing to do again.':'Nothing to undo.');return}
+  var skip=0,C=cabs();
+  st.ch.forEach(function(c){var p=partById(c.id),from=redo?c.a:c.b,to=redo?c.b:c.a;if(!p||!laySame(layGet(p),from)){skip++;return}p.bin=to[0];p.loc=to[1];p.stocked=to[2];p.min=to[3]});
+  st.cc.forEach(function(c){var from=redo?c.a:c.b,to=redo?c.b:c.a;if(layCabStr(C[c.k])!==layCabStr(from)){skip++;return}if(to)C[c.k]=JSON.parse(JSON.stringify(to));else delete C[c.k]});
+  (redo?LAYU.u:LAYU.r).push(st);LAYU.mv=null;if(UI.lay&&UI.lay.bin&&!layBinOk(UI.lay.bin))UI.lay=null;save();render();
+  toast((redo?'Done again: ':'Undone: ')+st.label+'.'+(skip?' '+skip+' item'+(skip>1?'s':'')+' had changed on another device and stayed as they are.':''))}
+function layBinOk(bin){var m=/^([A-Z])(\d+)$/.exec(bin||''),c=m&&cabs()[m[1]];return !!(c&&+m[2]>=1&&+m[2]<=c.cols*c.rows)}
+/* move a whole drawer. If the target has parts, the two drawers trade places. */
+function layMove(a,b){if(!a||!b||a===b||!layBinOk(b))return false;var A=binParts(a),B=binParts(b);if(!A.length)return false;
+  var ok=layDo(B.length?'drawers '+a+' and '+b+' traded places':'drawer '+a+' moved to '+b,function(){A.forEach(function(p){p.bin=b;p.loc='bin'});B.forEach(function(p){p.bin=a;p.loc='bin'})});
+  if(!ok)return false;LAYU.mv=null;if(UI.lay&&UI.lay.bin===a)UI.lay.bin=b;else if(UI.lay&&UI.lay.bin===b&&B.length)UI.lay.bin=a;render();
+  toast(B.length?a+' and '+b+' traded places.':a+' moved to '+b+'.');return true}
+/* change the columns of a cabinet. Each part stays in the same row and column, so its drawer number changes. */
+function layCols(cab,nv){var c=cabs()[cab],oc=c.cols,used=usedBins(cab);
+  var bad=used.filter(function(i){return (i-1)%oc>=nv}).sort(function(x,y){return x-y});
+  if(bad.length){toast('Move the parts out of '+bad.map(function(x){return cab+x}).join(', ')+' first. They are in the column to remove.');return false}
+  var map={},n=0;used.forEach(function(i){var to=Math.floor((i-1)/oc)*nv+((i-1)%oc)+1;map[cab+i]=cab+to;if(to!==i)n++});
+  var ok=layDo('cabinet '+cab+' changed from '+oc+' to '+nv+' columns',function(){S.parts.forEach(function(p){if(p.bin&&map[p.bin])p.bin=map[p.bin]});c.cols=nv});
+  if(!ok)return false;if(UI.lay&&UI.lay.bin&&map[UI.lay.bin])UI.lay.bin=map[UI.lay.bin];LAYU.mv=null;render();
+  toast('Cabinet '+cab+' now has '+nv+' columns.'+(n?' '+n+' drawer number'+(n>1?'s':'')+' changed. The parts did not move.':''));return true}
+/* drag: with a mouse, press and move. With a finger, hold the drawer still for a moment, then move. */
+var LD=null;
+function layCellAt(x,y){var e=document.elementFromPoint(x,y);return e&&e.closest?e.closest('.lay-c[data-v]'):null}
+function layDragBegin(){if(!LD||LD.on)return;clearTimeout(LD.timer);LD.on=true;
+  var src=document.querySelector('.lay-c[data-v="'+LD.bin+'"]'),r=src?src.getBoundingClientRect():{left:LD.x-70,top:LD.y-48,width:140,height:96};
+  var g=document.createElement('div');g.className='lay-c lay-ghost';g.innerHTML=src?src.innerHTML:'<b>'+esc(LD.bin)+'</b>';g.style.width=r.width+'px';g.style.height=r.height+'px';document.body.appendChild(g);
+  LD.ghost=g;LD.dx=LD.x0-r.left;LD.dy=LD.y0-r.top;document.documentElement.classList.add('lay-dragging');
+  if(LD.touch&&navigator.vibrate)try{navigator.vibrate(12)}catch(e){}
+  layDragTo(LD.x,LD.y);LD.raf=requestAnimationFrame(layDragLoop)}
+function layDragTo(x,y){if(!LD||!LD.on)return;LD.x=x;LD.y=y;LD.ghost.style.transform='translate('+Math.round(x-LD.dx)+'px,'+Math.round(y-LD.dy)+'px) rotate(-1.5deg)';
+  var c=layCellAt(x,y),b=c?c.dataset.v:null;if(b===LD.bin)b=null;LD.over=b;
+  [].forEach.call(document.querySelectorAll('.lay-c.drop'),function(e){if(e!==c||!b)e.classList.remove('drop')});if(b&&c)c.classList.add('drop');
+  var s=document.querySelector('.lay-c[data-v="'+LD.bin+'"]');if(s)s.classList.add('drag-src')}
+function layDragLoop(){if(!LD||!LD.on)return;var m=72,v=0;if(LD.y<m)v=-Math.ceil((m-LD.y)/5);else if(LD.y>window.innerHeight-m)v=Math.ceil((LD.y-(window.innerHeight-m))/5);
+  if(v){window.scrollBy(0,Math.max(-18,Math.min(18,v)));layDragTo(LD.x,LD.y)}LD.raf=requestAnimationFrame(layDragLoop)}
+function layDragEnd(drop){var d=LD;LD=null;if(!d)return;clearTimeout(d.timer);if(!d.on){layIdle();return}cancelAnimationFrame(d.raf);
+  if(d.ghost&&d.ghost.parentNode)d.ghost.parentNode.removeChild(d.ghost);document.documentElement.classList.remove('lay-dragging');
+  [].forEach.call(document.querySelectorAll('.lay-c.drop,.lay-c.drag-src'),function(e){e.classList.remove('drop');e.classList.remove('drag-src')});
+  LAYU.eat=Date.now();if(!(drop&&d.over&&layMove(d.bin,d.over)))layIdle();else LIVE.pending=false}
+/* while a drawer is held, a change from another device must not redraw the screen under the finger. It is redrawn when the drawer is let go. */
+function layIdle(){if(LIVE.on&&LIVE.pending&&!LD)liveRerender()}
+function layDragCell(e){if(!UI||UI.view!=='layout'||LAYU.mv)return null;var c=e.target&&e.target.closest?e.target.closest('.lay-c[data-v]'):null;return c&&!c.classList.contains('empty')&&!c.classList.contains('lay-ghost')?c:null}
+document.addEventListener('pointerdown',function(e){LAYU.eat=0;if(e.pointerType==='touch'||e.button!==0||LD)return;var c=layDragCell(e);if(!c)return;LD={bin:c.dataset.v,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,touch:false,on:false}});
+document.addEventListener('pointermove',function(e){if(!LD||LD.touch||e.pointerType==='touch')return;if(!LD.on){LD.x=e.clientX;LD.y=e.clientY;if(Math.abs(e.clientX-LD.x0)+Math.abs(e.clientY-LD.y0)>7)layDragBegin();return}layDragTo(e.clientX,e.clientY)});
+document.addEventListener('pointerup',function(e){if(!LD||LD.touch||e.pointerType==='touch')return;if(LD.on)layDragTo(e.clientX,e.clientY);layDragEnd(true)});
+document.addEventListener('pointercancel',function(e){if(LD&&!LD.touch&&e.pointerType!=='touch')layDragEnd(false)});
+document.addEventListener('touchstart',function(e){LAYU.eat=0;if(LD){if(LD.touch&&e.touches.length>1)layDragEnd(false);return}if(e.touches.length!==1)return;var c=layDragCell(e);if(!c)return;var t=e.touches[0];
+  LD={bin:c.dataset.v,x0:t.clientX,y0:t.clientY,x:t.clientX,y:t.clientY,touch:true,on:false};LD.timer=setTimeout(layDragBegin,380)},{passive:true});
+document.addEventListener('touchmove',function(e){if(!LD||!LD.touch)return;var t=e.touches[0];
+  if(!LD.on){if(Math.abs(t.clientX-LD.x0)+Math.abs(t.clientY-LD.y0)>10){clearTimeout(LD.timer);LD=null;layIdle()}return} /* a quick swipe is a scroll, not a drag */
+  if(e.cancelable)e.preventDefault();layDragTo(t.clientX,t.clientY)},{passive:false});
+document.addEventListener('touchend',function(e){if(!LD||!LD.touch)return;if(LD.on&&e.cancelable)e.preventDefault();layDragEnd(true)},{passive:false});
+document.addEventListener('touchcancel',function(){if(LD&&LD.touch)layDragEnd(false)});
+window.addEventListener('blur',function(){if(LD)layDragEnd(false)});
+document.addEventListener('visibilitychange',function(){if(document.hidden&&LD)layDragEnd(false)});
+document.addEventListener('contextmenu',function(e){if(LD&&LD.touch)e.preventDefault()});
+document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;if(LD&&LD.on){layDragEnd(false);e.preventDefault()}else if(LAYU.mv&&UI&&UI.view==='layout'){LAYU.mv=null;render()}});
+/* the tap or click that ends a drag must not also open the drawer */
+document.addEventListener('click',function(e){if(Date.now()-LAYU.eat<450){LAYU.eat=0;e.stopPropagation();e.preventDefault()}},true);
+function layBarHTML(){var u=LAYU.u[LAYU.u.length-1],r=LAYU.r[LAYU.r.length-1],rp=layReprint(),h='';
+  h+='<div class="lay-bar"><button class="btn ghost" data-act="lay-undo"'+(u?'':' disabled')+'>Undo</button><button class="btn ghost" data-act="lay-redo"'+(r?'':' disabled')+'>Redo</button>'
+    +'<span class="small muted lay-last">'+(u?'Last change: '+esc(u.label)+'.':'No changes yet on this device.')+'</span><span class="lay-bar-r"><button class="btn" data-act="lay-print-all">Print all labels</button><button class="btn ghost" data-act="lay-add-cab">Add a cabinet</button></span></div>';
+  if(LAYU.mv)h+='<div class="note lay-mv" role="status"><span><b>Moving drawer '+esc(LAYU.mv)+'.</b> Tap the spot it goes to. If that spot is full, the two drawers trade places.</span><button class="btn sm ghost" data-act="lay-mv-cancel">Cancel</button></div>';
+  if(rp.length)h+='<div class="note low lay-rp"><span><b>'+rp.length+' label'+(rp.length>1?'s':'')+' changed.</b> Print '+(rp.length>1?'them':'it')+' again: '+esc(rp.slice(0,14).join(', '))+(rp.length>14?' and '+(rp.length-14)+' more':'')+'.</span><span class="row" style="gap:8px"><button class="btn sm" data-act="lay-rp-print">Print these labels</button><button class="btn sm ghost" data-act="lay-rp-clear">I printed them. Clear the list.</button></span></div>';
+  return h}
 var LAY_ACT={
-  'lay-pick':function(v){UI.lay={bin:v,q:''};render()},
+  'lay-pick':function(v){if(LAYU.mv){if(v===LAYU.mv){LAYU.mv=null;render()}else layMove(LAYU.mv,v);return}UI.lay={bin:v,q:''};render()},
+  'lay-undo':function(){layUndo(false)},
+  'lay-redo':function(){layUndo(true)},
+  'lay-mv':function(v){LAYU.mv=v;UI.lay=null;render();window.scrollTo(0,0)},
+  'lay-mv-cancel':function(){LAYU.mv=null;render()},
+  'lay-rp-print':function(){var b=layReprint();if(b.length)printLabels(b)},
+  'lay-rp-clear':function(){LAYU.base={};layBaseSave();render();toast('List cleared.')},
   'lay-close':function(){UI.lay=null;render()},
   'lay-print-one':function(v){printLabels([v])},
   'lay-print-cab':function(v){var c=cabs()[v],b=[];for(var i=1;i<=c.cols*c.rows;i++)if(binParts(v+i).length)b.push(v+i);if(!b.length){toast('No filled drawers in cabinet '+v+'.');return}printLabels(b)},
   'lay-print-all':function(){var b=[];Object.keys(cabs()).sort().forEach(function(k){var c=cabs()[k];for(var i=1;i<=c.cols*c.rows;i++)if(binParts(k+i).length)b.push(k+i)});printLabels(b)},
-  'lay-put':function(v){var p=partById(v),to=UI.lay&&UI.lay.bin;if(!p||!to)return;var from=p.bin;p.bin=to;p.loc='bin';if(!p.stocked){p.stocked=true;p.min=p.min||0}save();UI.lay.q='';render();toast(partName(p)+(from&&from!==to?' moved from '+from+' to '+to+'.':' is now in '+to+'.'))},
-  'lay-out':function(v){var p=partById(v);if(!p)return;var from=p.bin;p.bin=null;p.loc='tbd';save();render();toast(partName(p)+' taken out of '+from+'. It has no drawer now.')},
+  'lay-put':function(v){var p=partById(v),to=UI.lay&&UI.lay.bin;if(!p||!to)return;var from=p.bin;layDo(partName(p)+' put in '+to,function(){p.bin=to;p.loc='bin';if(!p.stocked){p.stocked=true;p.min=p.min||0}});UI.lay.q='';render();toast(partName(p)+(from&&from!==to?' moved from '+from+' to '+to+'.':' is now in '+to+'.'))},
+  'lay-out':function(v){var p=partById(v);if(!p)return;var from=p.bin;layDo(partName(p)+' taken out of '+from,function(){p.bin=null;p.loc='tbd'});render();toast(partName(p)+' taken out of '+from+'. It has no drawer now.')},
   'lay-size':function(v){var a=v.split('|'),c=cabs()[a[0]],k=a[1],d=+a[2],nv=Math.max(1,Math.min(12,c[k]+d)),nn=(k==='cols'?nv*c.rows:c.cols*nv),used=usedBins(a[0]).filter(function(x){return x>nn});
+    if(nv===c[k])return;if(k==='cols'){layCols(a[0],nv);return}
     if(used.length){toast('Move the parts out of '+used.map(function(x){return a[0]+x}).join(', ')+' first.');return}
-    /* drawers are numbered left to right, top to bottom, so changing the column count renumbers filled drawers: refuse when that would move a part */
-    if(k==='cols'&&usedBins(a[0]).length&&nv!==c.cols){toast('Changing the columns would renumber the filled drawers. Take the parts out first, or add rows instead.');return}
-    c[k]=nv;save();render()},
-  'lay-add-cab':function(){var C=cabs(),k='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(function(x){return !C[x]})[0];if(!k)return;C[k]={name:'New cabinet',cols:4,rows:4};save();render();toast('Cabinet '+k+' added. Set its columns and rows to match the real one.')},
-  'lay-del-cab':function(v){if(usedBins(v).length){toast('Take the parts out first.');return}delete cabs()[v];if(UI.lay&&UI.lay.bin&&UI.lay.bin.charAt(0)===v)UI.lay=null;save();render();toast('Cabinet '+v+' removed.')},
+    layDo('cabinet '+a[0]+' changed from '+c.rows+' to '+nv+' rows',function(){c.rows=nv});render()},
+  'lay-add-cab':function(){var C=cabs(),k='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(function(x){return !C[x]})[0];if(!k)return;layDo('cabinet '+k+' added',function(){C[k]={name:'New cabinet',cols:4,rows:4}});render();toast('Cabinet '+k+' added. Set its columns and rows to match the real one.')},
+  'lay-del-cab':function(v){if(usedBins(v).length){toast('Take the parts out first.');return}if(Object.keys(cabs()).length<2){toast('Keep at least one cabinet.');return}layDo('cabinet '+v+' removed',function(){delete cabs()[v]});if(UI.lay&&UI.lay.bin&&UI.lay.bin.charAt(0)===v)UI.lay=null;render();toast('Cabinet '+v+' removed.')},
   'lay-rename':function(v){UI.layRename=v;render();setTimeout(function(){var el=document.getElementById('lay-name');if(el){el.focus();el.select()}},0)},
-  'lay-rename-save':function(v){var el=document.getElementById('lay-name');if(el&&el.value.trim()){cabs()[v].name=el.value.trim();save()}UI.layRename=null;render()},
+  'lay-rename-save':function(v){var el=document.getElementById('lay-name');if(el&&el.value.trim()){var nm=el.value.trim();layDo('cabinet '+v+' renamed',function(){cabs()[v].name=nm})}UI.layRename=null;render()},
   'lay-rename-cancel':function(){UI.layRename=null;render()}
 };
 
