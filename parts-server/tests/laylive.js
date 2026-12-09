@@ -1,7 +1,9 @@
 // Drawer layout on the lab server: moves, columns and undo reach every device, and the cabinet list is saved on the server.
 const {spawn}=require('child_process');const fs=require('fs');const {chromium}=require('playwright');
 const PORT=18089,B='http://127.0.0.1:'+PORT,DATA=__dirname+'/srvtest/laylive';
-const OLD=process.env.OLD_APP||__dirname+'/../../parts/index.html',NEW='/mnt/user-data/outputs/renew-parts.html';
+// the page from before this change: commit 40818f6 of this repo
+let OLD=process.env.OLD_APP;if(!OLD){OLD=__dirname+'/srvtest/old-app-40818f6.html';fs.mkdirSync(__dirname+'/srvtest',{recursive:true});fs.writeFileSync(OLD,require('child_process').execSync('git show 40818f6:parts/index.html',{cwd:__dirname,maxBuffer:64*1024*1024}))}
+const NEW=process.env.APP||'/mnt/user-data/outputs/renew-parts.html';
 let pass=0,failN=0;function ok(c,m){if(process.env.V)console.log(c?'ok  ':'FAIL',m);if(c)pass++;else{failN++;if(!process.env.V)console.log('FAIL',m)}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function start(){const p=spawn(__dirname+'/rps',['-port',''+PORT,'-data',DATA],{stdio:'pipe'});return new Promise(res=>{p.stdout.on('data',d=>{if(String(d).includes('Leave this window'))res(p)})})}
